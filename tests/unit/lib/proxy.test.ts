@@ -81,31 +81,91 @@ describe("AC9 proxy sets a per-request nonce CSP", () => {
     }
   });
 
-  it.each(["/", "/decks", "/study/0193"])(
-    "ac9_proxy_runs_on_page %s",
+  it.each([
+    "/",
+    "/decks",
+    "/study/0193",
+    "/favicon.ico",
+    "/api",
+    "/api/v1/decks",
+    "/_next/image",
+    "/apiary",
+  ])("ac9_proxy_runs_on %s", (url) => {
+    expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);
+  });
+
+  it.each(["/_next/image", "/_next/image/"])(
+    "ac9_image_optimizer_route_is_refused_with_csp %s",
+    (pathname) => {
+      const response = proxy(
+        new NextRequest(
+          `https://localhost:3000${pathname}?url=%2Frobots.txt&w=64&q=75`,
+        ),
+      );
+      expect(response.status).toBe(404);
+      expect(
+        nonceOf(response.headers.get("content-security-policy")),
+      ).toBeDefined();
+      expect(response.headers.get("x-middleware-next")).toBeNull();
+    },
+  );
+
+  it("ac9_pages_continue_to_next", () => {
+    const response = proxy(new NextRequest("https://localhost:3000/decks"));
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it.each(["/_next/static/chunk.js", "/robots.txt"])(
+    "ac9_proxy_skips_static_file %s",
     (url) => {
-      expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);
+      expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false);
     },
   );
 
   it.each([
-    "/api/v1/healthz",
-    "/api",
-    "/_next/static/chunk.js",
-    "/_next/image",
-    "/favicon.ico",
-    "/robots.txt",
-  ])("ac9_proxy_skips %s", (url) => {
-    expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false);
+    { "next-router-prefetch": "1" },
+    { purpose: "prefetch" },
+    { "sec-purpose": "prefetch" },
+  ])("ac9_proxy_runs_on_prefetch_requests %o", (headers) => {
+    expect(
+      unstable_doesMiddlewareMatch({ config, url: "/decks", headers }),
+    ).toBe(true);
   });
 
-  it("ac9_proxy_skips_router_prefetches", () => {
-    expect(
-      unstable_doesMiddlewareMatch({
-        config,
-        url: "/decks",
-        headers: { "next-router-prefetch": "1" },
-      }),
-    ).toBe(false);
+  it.each<Record<string, string>>([
+    { "next-router-prefetch": "1" },
+    { purpose: "prefetch" },
+  ])("ac9_prefetch_response_gets_the_csp_and_a_server_nonce %o", (headers) => {
+    const response = proxy(
+      new NextRequest("https://localhost:3000/decks", { headers }),
+    );
+    const policy = response.headers.get("content-security-policy");
+    expect(nonceOf(policy)).toBeDefined();
+    expect(forwardedRequestHeader(response, "content-security-policy")).toBe(
+      policy,
+    );
+  });
+
+  it("ac9_client_csp_request_header_never_yields_its_nonce", () => {
+    const request = new NextRequest("https://localhost:3000/decks", {
+      headers: {
+        purpose: "prefetch",
+        "next-router-prefetch": "1",
+        "content-security-policy": "script-src 'nonce-attacker'",
+        "x-nonce": "attacker",
+      },
+    });
+    const response = proxy(request);
+    const forwarded = forwardedRequestHeader(
+      response,
+      "content-security-policy",
+    );
+    expect(forwarded).not.toContain("attacker");
+    expect(response.headers.get("content-security-policy")).not.toContain(
+      "attacker",
+    );
+    expect(forwardedRequestHeader(response, "x-nonce")).toBe(
+      nonceOf(forwarded),
+    );
   });
 });

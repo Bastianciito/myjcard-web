@@ -7,26 +7,25 @@ import {
   NONCE_HEADER,
 } from "@/lib/csp";
 
-export function proxy(request: NextRequest): NextResponse {
-  const nonce = createNonce();
-  const policy = contentSecurityPolicy(nonce, process.env.NODE_ENV);
+const IMAGE_OPTIMIZER = /^\/_next\/image\/?$/;
+
+function forward(request: NextRequest, nonce: string, policy: string) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set(NONCE_HEADER, nonce);
   requestHeaders.set(CSP_HEADER, policy);
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  return NextResponse.next({ request: { headers: requestHeaders } });
+}
+
+export function proxy(request: NextRequest): NextResponse {
+  const nonce = createNonce();
+  const policy = contentSecurityPolicy(nonce, process.env.NODE_ENV);
+  const response = IMAGE_OPTIMIZER.test(request.nextUrl.pathname)
+    ? new NextResponse(null, { status: 404 })
+    : forward(request, nonce, policy);
   response.headers.set(CSP_HEADER, policy);
   return response;
 }
 
 export const config = {
-  matcher: [
-    {
-      source:
-        "/((?!api(?:/|$)|_next/static|_next/image|favicon.ico|robots.txt).*)",
-      missing: [
-        { type: "header", key: "next-router-prefetch" },
-        { type: "header", key: "purpose", value: "prefetch" },
-      ],
-    },
-  ],
+  matcher: ["/((?!_next/static/|robots\\.txt$).*)"],
 };

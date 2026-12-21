@@ -3,84 +3,143 @@ set -euo pipefail
 
 image="${1:?usage: scripts/image-smoke.sh IMAGE}"
 name="myjcard-web-smoke-$$"
-headers_one="$(mktemp)"
-headers_two="$(mktemp)"
-body="$(mktemp)"
+invalid_name="myjcard-web-smoke-invalid-$$"
+work="$(mktemp -d)"
 
 cleanup() {
-  docker rm --force --volumes "$name" >/dev/null 2>&1 || true
-  rm -f "$headers_one" "$headers_two" "$body"
+  docker rm --force --volumes "$name" "$invalid_name" >/dev/null 2>&1 || true
+  rm -rf "$work"
 }
 trap cleanup EXIT
 
 fail() {
   printf 'image smoke test failed: %s\n' "$1" >&2
-  docker logs "$name" >&2 || true
+  for container in "$name" "$invalid_name"; do
+    docker logs "$container" >&2 2>/dev/null || true
+  done
   exit 1
+}
+
+run_hardened() {
+  local container="$1"
+  shift
+  docker run --detach --name "$container" \
+    --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+    --publish 127.0.0.1::3000 \
+    --env MYJCARD_ENV=ci \
+    --env OTEL_SDK_DISABLED=true \
+    "$@" "$image" >/dev/null
 }
 
 nonce_of() {
   tr -d '\r' <"$1" | sed -n "s/^content-security-policy: .*script-src 'self' 'nonce-\([A-Za-z0-9+/=]*\)'.*/\1/Ip"
 }
 
-docker run --detach --name "$name" \
-  --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-  --tmpfs /app/.next/cache:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=0700 \
-  --publish 127.0.0.1::3000 \
-  --env MYJCARD_ENV=ci \
-  --env LOG_LEVEL=info \
-  --env OTEL_SDK_DISABLED=true \
-  "$image" >/dev/null
+fetch() {
+  local path="$1" headers="$2" body="$3"
+  shift 3
+  curl --silent --dump-header "$headers" --output "$body" --write-out '%{http_code}' "$@" "${base}${path}"
+}
 
-port="$(docker port "$name" 3000/tcp | head -n 1 | sed 's/.*://')"
-url="http://127.0.0.1:${port}/"
+logs_match() {
+  local container="$1" pattern="$2" logs
+  logs="$(docker logs "$container" 2>&1)"
+  grep -Eq -e "$pattern" <<<"$logs"
+}
 
-for _ in $(seq 1 30); do
-  if curl --silent --fail --output /dev/null "$url"; then
+has_csp_nonce() {
+  [[ -n "$(nonce_of "$1")" ]]
+}
+
+run_hardened "$name" --env LOG_LEVEL=info
+base="http://127.0.0.1:$(docker port "$name" 3000/tcp | head -n 1 | sed 's/.*://')"
+
+ready=false
+for _ in $(seq 1 60); do
+  if logs_match "$name" 'Ready in'; then
+    ready=true
     break
   fi
-  sleep 1
+  [[ "$(docker inspect --format '{{.State.Running}}' "$name")" == true ]] || fail "container exited before it was ready"
+  sleep 0.5
+done
+[[ "$ready" == true ]] || fail "server did not log readiness within 30 s"
+
+status="$(fetch / "$work/home.headers" "$work/home.html")"
+[[ "$status" == 200 ]] || fail "home page answered $status instead of 200"
+fetch / "$work/again.headers" /dev/null >/dev/null
+
+first_nonce="$(nonce_of "$work/home.headers")"
+[[ -n "$first_nonce" ]] || fail "home page has no CSP nonce"
+[[ "$first_nonce" != "$(nonce_of "$work/again.headers")" ]] || fail "CSP nonce repeats across requests"
+grep -qi "^content-security-policy: default-src 'self'; script-src 'self' 'nonce-[A-Za-z0-9+/=]*'; img-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" "$work/home.headers" ||
+  fail "CSP does not match §8.6"
+! grep -qi 'unsafe' "$work/home.headers" || fail "production CSP contains an unsafe source"
+! grep -qi '^x-powered-by' "$work/home.headers" || fail "x-powered-by header is present"
+grep -q "nonce=\"${first_nonce}\"" "$work/home.html" || fail "page scripts do not carry the response nonce"
+! grep -o '<script[^>]*>' "$work/home.html" | grep -vq 'nonce=' || fail "a script tag has no nonce"
+
+stylesheet="$(grep -o '/_next/static/[^"]*\.css' "$work/home.html" | head -n 1)"
+[[ -n "$stylesheet" ]] || fail "page links no stylesheet"
+[[ "$(fetch "$stylesheet" "$work/css.headers" "$work/page.css")" == 200 ]] || fail "stylesheet $stylesheet is not served"
+for utility in '.min-h-dvh{min-height:100dvh}' '.bg-primary{background-color:var(--primary)}' '.text-muted-foreground{'; do
+  grep -qF -e "$utility" "$work/page.css" || fail "stylesheet lacks compiled Tailwind output $utility"
+done
+[[ "$(fetch /robots.txt "$work/robots.headers" /dev/null)" == 200 ]] || fail "public/robots.txt is not served"
+
+for path in /favicon.ico /api/v1/decks /api /missing; do
+  [[ "$(fetch "$path" "$work/404.headers" "$work/404.html")" == 404 ]] || fail "$path did not answer 404"
+  has_csp_nonce "$work/404.headers" || fail "404 page for $path has no CSP"
 done
 
-status="$(curl --silent --dump-header "$headers_one" --output "$body" --write-out '%{http_code}' "$url")"
-[[ "$status" == 200 ]] || fail "home page answered $status instead of 200"
-curl --silent --dump-header "$headers_two" --output /dev/null "$url"
+for header in 'purpose: prefetch' 'next-router-prefetch: 1'; do
+  fetch /missing "$work/prefetch.headers" "$work/prefetch.html" \
+    --header "$header" --header "content-security-policy: script-src 'nonce-attacker'" >/dev/null
+  has_csp_nonce "$work/prefetch.headers" || fail "prefetch request ($header) got no CSP"
+  ! grep -q 'attacker' "$work/prefetch.headers" "$work/prefetch.html" || fail "client CSP nonce was reused ($header)"
+done
 
-first_nonce="$(nonce_of "$headers_one")"
-second_nonce="$(nonce_of "$headers_two")"
-[[ -n "$first_nonce" ]] || fail "home page has no CSP nonce"
-[[ "$first_nonce" != "$second_nonce" ]] || fail "CSP nonce repeats across requests"
-grep -qi "^content-security-policy: default-src 'self'; script-src 'self' 'nonce-" "$headers_one" ||
-  fail "CSP does not match the policy"
-! grep -qi 'unsafe' "$headers_one" || fail "production CSP contains an unsafe source"
-! grep -qi '^x-powered-by' "$headers_one" || fail "x-powered-by header is present"
-grep -q "nonce=\"${first_nonce}\"" "$body" || fail "page scripts do not carry the response nonce"
-! grep -o '<script[^>]*>' "$body" | grep -vq 'nonce=' || fail "a script tag has no nonce"
-
-static_asset="$(grep -o '/_next/static/[^"]*\.css' "$body" | head -n 1)"
-[[ -n "$static_asset" ]] || fail "page links no stylesheet"
-[[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:${port}${static_asset}")" == 200 ]] ||
-  fail "static asset ${static_asset} is not served"
-[[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:${port}/robots.txt")" == 200 ]] ||
-  fail "public/robots.txt is not served"
+[[ "$(fetch '/_next/image?url=%2Frobots.txt&w=64&q=75' "$work/image.headers" /dev/null)" != 200 ]] ||
+  fail "image optimizer answered although images are unoptimized"
 
 [[ "$(docker exec "$name" id -un)" == node ]] || fail "process does not run as user node"
 [[ "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$name")" == true ]] ||
   fail "root filesystem is writable"
+[[ "$(docker inspect --format '{{len .HostConfig.Tmpfs}}' "$name")" == 0 ]] || fail "container needs a tmpfs"
 docker exec "$name" sh -c '! touch /app/probe 2>/dev/null' || fail "/app is writable"
 docker exec "$name" sh -c '! touch /app/.next/probe 2>/dev/null' || fail "/app/.next is writable"
 for tool in pnpm npm npx corepack yarn; do
   docker exec "$name" sh -c "! command -v $tool" >/dev/null || fail "$tool is present in the runtime image"
 done
-for package in typescript eslint vitest tailwindcss @tailwindcss/postcss; do
+for package in typescript eslint vitest tailwindcss @tailwindcss/postcss sharp; do
   docker exec "$name" sh -c "! test -e /app/node_modules/$package" || fail "$package leaked into the runtime image"
 done
+docker exec "$name" sh -c '! ls /app/node_modules/.pnpm | grep -Eq "^(sharp|@img\+)"' || fail "sharp leaked into the runtime image"
 docker exec "$name" sh -c '! test -e /app/src && ! test -e /app/tests' || fail "sources leaked into the image"
 docker exec "$name" test -f /app/LICENSE || fail "LICENSE is missing"
 
-curl --silent --output /dev/null "http://127.0.0.1:${port}/_next/image?url=%2Frobots.txt&w=64&q=75"
-sleep 1
-! docker logs "$name" 2>&1 | grep -Eq 'unhandledRejection|EROFS|ENOENT|EACCES' ||
-  fail "server hit a filesystem error under the read-only root"
+for _ in $(seq 1 10); do
+  ! logs_match "$name" 'unhandledRejection|EROFS|ENOENT|EACCES' ||
+    fail "server hit a filesystem error under the read-only root"
+  sleep 0.2
+done
+
+run_hardened "$invalid_name" --env LOG_LEVEL=verbose
+base="http://127.0.0.1:$(docker port "$invalid_name" 3000/tcp | head -n 1 | sed 's/.*://')"
+rejected=false
+for _ in $(seq 1 60); do
+  status="$(curl --silent --output /dev/null --write-out '%{http_code}' "${base}/" || true)"
+  if [[ "$status" == 200 ]]; then
+    fail "server served pages with an invalid LOG_LEVEL"
+  fi
+  if logs_match "$invalid_name" 'LOG_LEVEL must be one of'; then
+    rejected=true
+    break
+  fi
+  sleep 0.5
+done
+[[ "$rejected" == true ]] || fail "invalid LOG_LEVEL was not reported"
+[[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "${base}/")" == 500 ]] ||
+  fail "server with an invalid LOG_LEVEL did not refuse requests"
 
 printf 'image smoke test passed: %s\n' "$image"

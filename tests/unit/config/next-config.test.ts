@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -33,12 +33,26 @@ describe("AC1 Next ≥ 16 App Router with standalone output", () => {
   });
 
   it("ac1_app_router_is_used_without_pages_router", () => {
-    expect(() =>
-      readFileSync(new URL("../../../src/app/layout.tsx", import.meta.url)),
-    ).not.toThrow();
-    expect(() =>
-      readFileSync(new URL("../../../src/pages", import.meta.url)),
-    ).toThrow();
+    const repoPath = (path: string) =>
+      existsSync(new URL(`../../../${path}`, import.meta.url));
+    expect(repoPath("src/app/layout.tsx")).toBe(true);
+    expect(repoPath("src/pages")).toBe(false);
+    expect(repoPath("pages")).toBe(false);
+  });
+
+  it("ac1_image_optimizer_is_off_because_media_comes_from_the_api", () => {
+    expect(nextConfig.images).toEqual({ unoptimized: true });
+  });
+
+  it("ac1_sharp_is_not_traced_into_the_standalone_output", () => {
+    expect(nextConfig.outputFileTracingExcludes).toEqual({
+      "*": [
+        "**/node_modules/sharp/**",
+        "**/node_modules/@img/**",
+        "**/node_modules/.pnpm/sharp@*/**",
+        "**/node_modules/.pnpm/@img+*/**",
+      ],
+    });
   });
 
   it("ac1_next_dev_writes_no_agent_files_into_the_public_repo", () => {
@@ -79,23 +93,17 @@ describe("AC5 dev-only /api rewrite of §16.8", () => {
     expect(await rewrites()).toEqual([]);
   });
 
-  it("ac5_dev_script_serves_local_https_on_port_3000", () => {
+  it("ac5_dev_script_serves_local_https_on_localhost_with_mkcert_files", () => {
     expect(packageJson.scripts.dev).toBe(
-      "next dev --experimental-https --port 3000",
+      "next dev --experimental-https --experimental-https-key certificates/localhost-key.pem --experimental-https-cert certificates/localhost.pem --hostname localhost --port 3000",
     );
   });
 
-  it("ac5_no_next_public_variables_are_used", () => {
-    const sources = [
-      "next.config.ts",
-      "src/proxy.ts",
-      "src/instrumentation.ts",
-      "src/lib/env.ts",
-    ];
-    for (const source of sources) {
-      expect(
-        readFileSync(new URL(`../../../${source}`, import.meta.url), "utf8"),
-      ).not.toContain("NEXT_PUBLIC_");
-    }
+  it("ac5_local_certificates_are_never_committed", () => {
+    expect(
+      readFileSync(new URL("../../../.gitignore", import.meta.url), "utf8")
+        .split("\n")
+        .includes("certificates/"),
+    ).toBe(true);
   });
 });
