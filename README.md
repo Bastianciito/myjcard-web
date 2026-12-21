@@ -6,13 +6,14 @@ Status: skeleton. It renders a home page and wires the tooling, logging, tracing
 
 ## Requirements
 
-| Tool                                   | Version                                      |
-| -------------------------------------- | -------------------------------------------- |
-| Node.js                                | 24 LTS (`.nvmrc`, `engines.node`)            |
-| [pnpm](https://pnpm.io)                | 10, pinned exactly by `packageManager`       |
-| [`just`](https://just.systems)         | 1.30 or newer                                |
-| [`pre-commit`](https://pre-commit.com) | 4 or newer                                   |
-| Docker                                 | only for `just image` and `just image-check` |
+| Tool                                                         | Version                                      |
+| ------------------------------------------------------------ | -------------------------------------------- |
+| Node.js                                                      | 24 LTS (`.nvmrc`, `engines.node`)            |
+| [pnpm](https://pnpm.io)                                      | 10, pinned exactly by `packageManager`       |
+| [`just`](https://just.systems)                               | 1.30 or newer                                |
+| [`pre-commit`](https://pre-commit.com)                       | 4 or newer                                   |
+| [`mkcert`](https://github.com/FiloSottile/mkcert) (Homebrew) | local HTTPS certificate for `just dev`       |
+| Docker CLI on `PATH`                                         | only for `just image` and `just image-check` |
 
 Install pnpm once, with its official installer or `npm install --global pnpm@10`. Inside this repository pnpm switches by itself to the exact version in `packageManager`. Corepack is not used.
 
@@ -37,7 +38,9 @@ pnpm is the only package manager. `pnpm install --frozen-lockfile` installs exac
 
 There are no `NEXT_PUBLIC_*` variables: the browser always calls the relative `/api`. In development only, `next.config.ts` rewrites `/api/:path*` to `MYJCARD_API_INTERNAL_URL`.
 
-`just dev` runs `next dev --experimental-https` on `https://localhost:3000`. On first use Next downloads `mkcert` and installs a local certificate authority into the system trust store, which can ask for your password.
+`just dev` serves `https://localhost:3000`, bound to `localhost` only, with the certificate in `certificates/localhost.pem` and `certificates/localhost-key.pem` (ignored by Git). Next never downloads `mkcert`: install it with Homebrew, run `mkcert -install` once to trust its local certificate authority, then `mkcert -key-file certificates/localhost-key.pem -cert-file certificates/localhost.pem localhost 127.0.0.1 ::1`. In development the CSP adds only `'unsafe-eval'` to `script-src` for React's dev tooling.
+
+`LOG_LEVEL` and `OTEL_SDK_DISABLED` ignore case and surrounding spaces; an empty value counts as unset. An invalid `LOG_LEVEL` stops the server from serving pages at start-up.
 
 ## Recipes
 
@@ -48,9 +51,9 @@ There are no `NEXT_PUBLIC_*` variables: the browser always calls the relative `/
 | `just image`       | Builds `myjcard-web:local`                                                                     |
 | `just image-check` | Builds the image and runs it read-only as `node`, checking the home page and its CSP nonce     |
 
-`just check` fails if `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or a Bun lockfile appears, and if any comment reaches the code or configuration: the local eslint rule `local/no-comments` accepts only a one-line `// eslint-disable-next-line <rule> -- <reason>`, `// @ts-expect-error <reason>` and the shebang.
+`just check` fails if `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or a Bun lockfile appears, and if any comment reaches the code or configuration: the local eslint rule `local/no-comments` accepts only a one-line `// eslint-disable-next-line <rule> -- <reason>` (never naming `local/no-comments`), `// @ts-expect-error <reason>` and the shebang. `just lint` also runs `eslint.comments.config.mjs`, which ignores every inline ESLint directive, so no `eslint-disable` comment can switch the rule off.
 
-The container needs a writable `/app/.next/cache` (a small `tmpfs`) for Next's image optimiser cache; everything else stays read-only.
+The image runs with a read-only root filesystem and no `tmpfs`: image optimisation is off (media comes from `/api/v1/media`), `sharp` is left out of the standalone output and the proxy answers `/_next/image` with 404. The Docker image installs pnpm only after checking the tarball against the `sha512` in `packageManager`.
 
 ## Contributing
 

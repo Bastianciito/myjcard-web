@@ -55,7 +55,9 @@ function allDependencies(): Record<string, string> {
 
 describe("AC2 pnpm project of §16.2–§16.5", () => {
   it("ac2_package_manager_pins_an_exact_pnpm_10", () => {
-    expect(packageJson.packageManager).toMatch(/^pnpm@10\.\d+\.\d+$/);
+    expect(packageJson.packageManager).toMatch(
+      /^pnpm@10\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/,
+    );
   });
 
   it("ac2_node_24_is_pinned_in_nvmrc_and_engines", () => {
@@ -110,7 +112,7 @@ describe("AC2 pnpm project of §16.2–§16.5", () => {
 describe("AC3 scripts of §16.6", () => {
   it("ac3_scripts_match_the_table_exactly", () => {
     expect(packageJson.scripts).toEqual({
-      dev: "next dev --experimental-https --port 3000",
+      dev: "next dev --experimental-https --experimental-https-key certificates/localhost-key.pem --experimental-https-cert certificates/localhost.pem --hostname localhost --port 3000",
       build: "next build",
       start: "node .next/standalone/server.js",
       lint: "eslint .",

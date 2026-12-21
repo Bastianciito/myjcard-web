@@ -4,9 +4,15 @@ WORKDIR /app
 
 FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
-RUN npm install --global --ignore-scripts --no-audit --no-fund \
-      "$(node --print 'require("./package.json").packageManager')" \
- && pnpm install --frozen-lockfile
+RUN spec="$(node --print 'require("./package.json").packageManager')" \
+ && expected="${spec##*+sha512.}" \
+ && cd /tmp \
+ && tarball="$(npm pack --silent "${spec%%+*}")" \
+ && actual="$(sha512sum "$tarball" | cut -d ' ' -f 1)" \
+ && [ "$actual" = "$expected" ] \
+ && npm install --global --ignore-scripts --no-audit --no-fund "./$tarball" \
+ && rm "$tarball"
+RUN pnpm install --frozen-lockfile
 
 FROM deps AS build
 COPY next.config.ts tsconfig.json postcss.config.mjs ./
