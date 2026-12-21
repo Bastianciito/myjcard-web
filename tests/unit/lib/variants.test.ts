@@ -33,10 +33,14 @@ describe("AC6 shadcn/ui class helpers without unmaintained dependencies", () => 
     );
   });
 
-  it("ac6_null_or_undefined_selection_falls_back_to_the_default", () => {
-    expect(badge({ tone: null, size: undefined })).toBe(
+  it("ac6_undefined_selection_falls_back_to_the_default", () => {
+    expect(badge({ tone: undefined, size: undefined })).toBe(
       "inline-flex px-2 bg-muted h-8",
     );
+  });
+
+  it("ac6_null_is_not_a_valid_selection", () => {
+    expectTypeOf<null>().not.toExtend<VariantProps<typeof badge>["tone"]>();
   });
 
   it("ac6_class_name_is_merged_last", () => {
@@ -47,8 +51,8 @@ describe("AC6 shadcn/ui class helpers without unmaintained dependencies", () => 
 
   it("ac6_variant_props_expose_the_variant_keys_only", () => {
     expectTypeOf<VariantProps<typeof badge>>().toEqualTypeOf<{
-      tone?: "neutral" | "danger" | null;
-      size?: "sm" | "md" | null;
+      tone?: "neutral" | "danger";
+      size?: "sm" | "md";
     }>();
   });
 });

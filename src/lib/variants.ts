@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 type VariantDefinitions = Record<string, Record<string, string>>;
 
 type VariantSelection<Definitions extends VariantDefinitions> = {
-  -readonly [Name in keyof Definitions]?: keyof Definitions[Name] | null;
+  -readonly [Name in keyof Definitions]?: keyof Definitions[Name];
 };
 
 type VariantOptions<Definitions extends VariantDefinitions> = {
