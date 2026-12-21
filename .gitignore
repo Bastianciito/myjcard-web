@@ -1,0 +1,17 @@
+CLAUDE.md
+.claude/
+.env
+.env.*
+!.env.example
+.DS_Store
+node_modules/
+.pnpm-store/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+certificates/
+playwright-report/
+test-results/
+blob-report/
