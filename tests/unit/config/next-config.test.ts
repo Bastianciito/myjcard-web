@@ -41,6 +41,11 @@ describe("AC1 Next ≥ 16 App Router with standalone output", () => {
     ).toThrow();
   });
 
+  it("ac1_next_dev_writes_no_agent_files_into_the_public_repo", () => {
+    expect(nextConfig.agentRules).toBe(false);
+    expect(nextConfig.experimental?.agentUpgrade).toBe(false);
+  });
+
   it("ac1_powered_by_header_is_off", () => {
     expect(nextConfig.poweredByHeader).toBe(false);
   });

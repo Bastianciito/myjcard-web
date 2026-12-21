@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   reactStrictMode: true,
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   async rewrites() {
     if (process.env.NODE_ENV !== "development") {
       return [];
