@@ -1,0 +1,125 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+import packageJson from "../../../package.json" with { type: "json" };
+
+function repoFile(path: string): string {
+  return readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
+}
+
+const INSTALL_HOOKS = ["preinstall", "install", "postinstall"];
+
+function installedManifests(): string[] {
+  const store = fileURLToPath(
+    new URL("../../../node_modules/.pnpm", import.meta.url),
+  );
+  return readdirSync(store, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name !== "node_modules")
+    .flatMap((entry) => {
+      const modules = join(store, entry.name, "node_modules");
+      return readdirSync(modules).flatMap((name) =>
+        name.startsWith("@")
+          ? readdirSync(join(modules, name)).map((scoped) =>
+              join(modules, name, scoped),
+            )
+          : [join(modules, name)],
+      );
+    })
+    .map((directory) => join(directory, "package.json"))
+    .filter((manifest) => existsSync(manifest));
+}
+
+function packagesWithInstallScripts(): string[] {
+  return installedManifests().flatMap((manifest) => {
+    const pkg = JSON.parse(readFileSync(manifest, "utf8")) as {
+      name: string;
+      version: string;
+      scripts?: Record<string, string>;
+      gypfile?: boolean;
+    };
+    const hooks = INSTALL_HOOKS.filter(
+      (hook) => pkg.scripts?.[hook] !== undefined,
+    );
+    return hooks.length > 0 || pkg.gypfile === true
+      ? [`${pkg.name}@${pkg.version}`]
+      : [];
+  });
+}
+
+function allDependencies(): Record<string, string> {
+  return { ...packageJson.dependencies, ...packageJson.devDependencies };
+}
+
+describe("AC2 pnpm project of §16.2–§16.5", () => {
+  it("ac2_package_manager_pins_an_exact_pnpm_10", () => {
+    expect(packageJson.packageManager).toMatch(/^pnpm@10\.\d+\.\d+$/);
+  });
+
+  it("ac2_node_24_is_pinned_in_nvmrc_and_engines", () => {
+    expect(repoFile(".nvmrc")).toBe("24\n");
+    expect(packageJson.engines).toEqual({ node: "24.x" });
+  });
+
+  it("ac2_pnpm_workspace_is_exactly_section_16_4_without_comments", () => {
+    expect(repoFile("pnpm-workspace.yaml")).toBe(
+      "minimumReleaseAge: 10080\nonlyBuiltDependencies: []\n",
+    );
+  });
+
+  it("ac2_npmrc_is_exactly_section_16_4_without_comments", () => {
+    expect(repoFile(".npmrc")).toBe("engine-strict=true\nsave-exact=true\n");
+  });
+
+  it("ac2_single_package_without_workspaces", () => {
+    expect(packageJson).not.toHaveProperty("workspaces");
+    expect(repoFile("pnpm-workspace.yaml")).not.toContain("packages:");
+  });
+
+  it("ac2_lockfile_is_present_and_locks_this_package_manager_generation", () => {
+    expect(repoFile("pnpm-lock.yaml")).toMatch(/^lockfileVersion: '9\.0'\n/);
+  });
+
+  it("ac2_every_dependency_is_saved_exact", () => {
+    for (const [name, version] of Object.entries(allDependencies())) {
+      expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
+    }
+  });
+
+  it("ac2_no_install_script_is_allowed_to_run", () => {
+    expect(packageJson).not.toHaveProperty("pnpm");
+    expect(repoFile("pnpm-workspace.yaml")).toContain(
+      "onlyBuiltDependencies: []",
+    );
+  });
+
+  it("ac2_no_installed_package_needs_an_install_script", () => {
+    expect(installedManifests().length).toBeGreaterThan(100);
+    expect([...new Set(packagesWithInstallScripts())]).toEqual([]);
+  });
+
+  it("ac2_package_has_no_lifecycle_scripts", () => {
+    for (const hook of ["preinstall", "install", "postinstall", "prepare"]) {
+      expect(packageJson.scripts).not.toHaveProperty(hook);
+    }
+  });
+});
+
+describe("AC3 scripts of §16.6", () => {
+  it("ac3_scripts_match_the_table_exactly", () => {
+    expect(packageJson.scripts).toEqual({
+      dev: "next dev --experimental-https --port 3000",
+      build: "next build",
+      start: "node .next/standalone/server.js",
+      lint: "eslint .",
+      format: "prettier --check .",
+      typecheck: "tsc --noEmit",
+      test: "vitest run --coverage",
+      "test:e2e": "playwright test",
+      "gen:api":
+        "openapi-typescript openapi/openapi.json -o src/lib/api/schema.d.ts",
+    });
+  });
+});
