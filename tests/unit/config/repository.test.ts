@@ -50,6 +50,31 @@ function recipe(name: string): string {
   return line ?? "";
 }
 
+function recipeBody(name: string): string[] {
+  const lines = repoFile("justfile").split("\n");
+  const start = lines.findIndex((line) => line.startsWith(`${name}:`));
+  if (start === -1) {
+    return [];
+  }
+  const body: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (!line.startsWith("    ")) {
+      break;
+    }
+    body.push(line.trim());
+  }
+  return body;
+}
+
+function isGitIgnored(path: string): boolean {
+  try {
+    execFileSync("git", ["check-ignore", "--quiet", path], { cwd: repoRoot });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const GENERATED_FILES = new Set(["pnpm-lock.yaml"]);
 const HASH_COMMENT_NAMES = new Set([
   ".npmrc",
@@ -70,13 +95,26 @@ function baseName(path: string): string {
   return path.split("/").at(-1) ?? path;
 }
 
-function commentLines(path: string, content: string): number[] {
+type CommentSyntax = { hash: boolean; semicolon: boolean; block: boolean };
+
+function commentSyntax(path: string): CommentSyntax {
   const name = baseName(path);
-  const hash =
-    HASH_COMMENT_NAMES.has(name) ||
-    HASH_COMMENT_EXTENSIONS.some((ext) => name.endsWith(ext));
-  const semicolon = SEMICOLON_COMMENT_NAMES.has(name);
-  const block = BLOCK_COMMENT_EXTENSIONS.some((ext) => name.endsWith(ext));
+  return {
+    hash:
+      HASH_COMMENT_NAMES.has(name) ||
+      HASH_COMMENT_EXTENSIONS.some((ext) => name.endsWith(ext)),
+    semicolon: SEMICOLON_COMMENT_NAMES.has(name),
+    block: BLOCK_COMMENT_EXTENSIONS.some((ext) => name.endsWith(ext)),
+  };
+}
+
+function isConfigWithComments(path: string): boolean {
+  const { hash, semicolon, block } = commentSyntax(path);
+  return hash || semicolon || block;
+}
+
+function commentLines(path: string, content: string): number[] {
+  const { hash, semicolon, block } = commentSyntax(path);
   return content.split("\n").flatMap((line, index) => {
     const isShebang = index === 0 && line.startsWith("#!");
     const hasHash = hash && !isShebang && /(^|\s)#/.test(line);
@@ -101,19 +139,9 @@ describe("AC4 environment variables of §16.7 with .env.example", () => {
   });
 
   it("ac4_real_env_files_are_ignored_and_the_example_is_not", () => {
-    const ignored = (path: string) => {
-      try {
-        execFileSync("git", ["check-ignore", "--quiet", path], {
-          cwd: repoRoot,
-        });
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    expect(ignored(".env")).toBe(true);
-    expect(ignored(".env.local")).toBe(true);
-    expect(ignored(".env.example")).toBe(false);
+    expect(isGitIgnored(".env")).toBe(true);
+    expect(isGitIgnored(".env.local")).toBe(true);
+    expect(isGitIgnored(".env.example")).toBe(false);
   });
 
   it("ac4_no_next_public_variable_exists_anywhere_in_the_sources", () => {
@@ -153,6 +181,15 @@ describe("AC10 image of §16.10", () => {
     expect(deps).toContain("--ignore-scripts");
     expect(deps).toContain("pnpm install --frozen-lockfile");
     expect(dockerfile).not.toMatch(/corepack enable/);
+  });
+
+  it("ac10_deps_verifies_the_pnpm_tarball_against_package_manager_sha512", () => {
+    const deps = stages.find((stage) => stage.startsWith("base AS deps")) ?? "";
+    expect(deps).toContain('expected="${spec##*+sha512.}"');
+    expect(deps).toContain('npm pack --silent "${spec%%+*}"');
+    expect(deps).toMatch(/sha512sum "\$tarball"/);
+    expect(deps).toContain('[ "$actual" = "$expected" ]');
+    expect(deps).toContain('"./$tarball"');
   });
 
   it("ac10_build_runs_pnpm_build", () => {
@@ -199,19 +236,23 @@ describe("AC11 just check runs eslint, prettier, tsc and vitest", () => {
   });
 
   it.each([
-    ["lint", "pnpm lint"],
-    ["format", "pnpm format"],
-    ["typecheck", "pnpm typecheck"],
-    ["test", "pnpm test"],
-    ["install", "pnpm install --frozen-lockfile"],
-    ["lockfiles", "node scripts/check-lockfiles.mjs ."],
-  ])("ac11_recipe_%s_runs %s", (name, command) => {
-    const justfile = repoFile("justfile");
-    expect(justfile).toMatch(
-      new RegExp(
-        `^${name}:.*\\n    ${command.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
-        "m",
-      ),
+    ["lockfiles", ["node scripts/check-lockfiles.mjs ."]],
+    ["install", ["pnpm install --frozen-lockfile"]],
+    [
+      "lint",
+      ["pnpm lint", "pnpm exec eslint --config eslint.comments.config.mjs ."],
+    ],
+    ["format", ["pnpm format"]],
+    ["typecheck", ["pnpm typecheck"]],
+    ["test", ["pnpm test"]],
+    ["precommit", ["pre-commit run --all-files"]],
+  ])("ac11_recipe_%s_runs %j", (name, commands) => {
+    expect(recipeBody(name)).toEqual(commands);
+  });
+
+  it("ac11_justfile_encodes_no_machine_specific_path", () => {
+    expect(repoFile("justfile")).not.toMatch(
+      /\/Applications\/|\/Users\/|PATH :=/,
     );
   });
 
@@ -229,6 +270,7 @@ describe("AC11 just check runs eslint, prettier, tsc and vitest", () => {
 
 describe("AC12 zero comments in config files", () => {
   const files = repositoryFiles().filter((path) => !GENERATED_FILES.has(path));
+  const configFiles = files.filter(isConfigWithComments);
 
   it("ac12_the_scan_covers_the_config_files", () => {
     for (const expected of [
@@ -238,13 +280,11 @@ describe("AC12 zero comments in config files", () => {
       "Dockerfile",
       ".env.example",
     ]) {
-      expect(files).toContain(expected);
+      expect(configFiles).toContain(expected);
     }
   });
 
-  it.each(
-    files.filter((path) => commentLines(path, "#x\n;y\n/*z*/").length > 0),
-  )("ac12_no_comments_in %s", (path) => {
+  it.each(configFiles)("ac12_no_comments_in %s", (path) => {
     expect(commentLines(path, repoFile(path))).toEqual([]);
   });
 
@@ -264,8 +304,17 @@ describe("AC12 zero comments in config files", () => {
     ).toEqual([]);
   });
 
-  it("ac12_generated_files_are_exempt_or_untracked", () => {
-    expect(GENERATED_FILES).toEqual(new Set(["pnpm-lock.yaml"]));
+  it("ac12_only_the_lockfile_is_exempt_and_next_env_stays_untracked", () => {
+    expect(
+      repositoryFiles().filter((path) => GENERATED_FILES.has(path)),
+    ).toEqual(["pnpm-lock.yaml"]);
+    expect(isGitIgnored("next-env.d.ts")).toBe(true);
     expect(repositoryFiles()).not.toContain("next-env.d.ts");
+  });
+
+  it("ac12_lint_recipe_runs_the_gate_that_ignores_inline_config", () => {
+    expect(recipeBody("lint")).toContain(
+      "pnpm exec eslint --config eslint.comments.config.mjs .",
+    );
   });
 });

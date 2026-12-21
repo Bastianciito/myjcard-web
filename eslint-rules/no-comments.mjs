@@ -1,4 +1,5 @@
 const RULE_NAME = String.raw`[\w@/-]+`;
+const SELF = "local/no-comments";
 
 const ALLOWED_PRAGMAS = [
   new RegExp(
@@ -7,13 +8,21 @@ const ALLOWED_PRAGMAS = [
   /^ @ts-expect-error \S.*$/,
 ];
 
+const DISABLED_RULES = /^ eslint-disable-next-line (.+?) -- /;
+
+function disablesThisRule(text) {
+  const rules = text.match(DISABLED_RULES)?.[1] ?? "";
+  return rules.split(", ").includes(SELF);
+}
+
 function isAllowed(comment) {
   if (comment.type === "Shebang") {
     return true;
   }
   return (
     comment.type === "Line" &&
-    ALLOWED_PRAGMAS.some((pragma) => pragma.test(comment.value))
+    ALLOWED_PRAGMAS.some((pragma) => pragma.test(comment.value)) &&
+    !disablesThisRule(comment.value)
   );
 }
 

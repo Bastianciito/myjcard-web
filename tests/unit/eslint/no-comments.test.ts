@@ -161,3 +161,85 @@ describe("AC12 no-comments runs inside pnpm lint", () => {
     ).toEqual([]);
   });
 });
+
+describe("AC12 directive comments cannot switch the gate off", () => {
+  const cwd = new URL("../../..", import.meta.url).pathname;
+  const gate = new ESLint({
+    cwd,
+    overrideConfigFile: "eslint.comments.config.mjs",
+  });
+
+  async function gateErrors(code: string, filePath = "src/example.ts") {
+    const [result] = await gate.lintText(code, { filePath });
+    return (result?.messages ?? []).filter(
+      (message) =>
+        message.ruleId === "local/no-comments" && message.severity === 2,
+    );
+  }
+
+  it.each([
+    [
+      "file_wide_disable",
+      "/* eslint-disable */\n/** JSDoc */\nexport const a = 1;\n",
+    ],
+    [
+      "rule_disable",
+      "/* eslint-disable local/no-comments */\n// explain\nexport const a = 1;\n",
+    ],
+    [
+      "rule_off_config",
+      '/* eslint local/no-comments: "off" */\n// explain\nexport const a = 1;\n',
+    ],
+    [
+      "disable_line",
+      "export const a = 1; // eslint-disable-line local/no-comments\n",
+    ],
+    [
+      "disable_next_line_targeting_the_gate",
+      "// eslint-disable-next-line local/no-comments -- x\n// explain\nexport const a = 1;\n",
+    ],
+    [
+      "disable_next_line_listing_the_gate_with_others",
+      "// eslint-disable-next-line no-console, local/no-comments -- x\nexport const a = 1; // explain\n",
+    ],
+  ])("ac12_gate_reports_comments_despite_%s", async (_name, code) => {
+    expect((await gateErrors(code)).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("ac12_gate_reports_the_directive_itself", async () => {
+    const errors = await gateErrors(
+      "/* eslint-disable */\nexport const a = 1;\n",
+    );
+    expect(errors.map((error) => error.line)).toEqual([1]);
+  });
+
+  it("ac12_gate_accepts_a_pragma_for_another_rule", async () => {
+    expect(
+      await gateErrors(
+        "// eslint-disable-next-line no-console -- cli output\nconsole.error('x');\n",
+      ),
+    ).toEqual([]);
+  });
+
+  it.each(["src/example.tsx", "scripts/example.mjs", "eslint.config.mjs"])(
+    "ac12_gate_parses %s",
+    async (filePath) => {
+      const [result] = await gate.lintText(
+        "// explain\nexport const a = 1;\n",
+        { filePath },
+      );
+      expect(result?.messages.map((message) => message.ruleId)).toEqual([
+        "local/no-comments",
+      ]);
+    },
+  );
+
+  it("ac12_gate_runs_only_the_no_comments_rule", async () => {
+    const config = (await gate.calculateConfigForFile("src/example.ts")) as {
+      rules: Record<string, unknown>;
+      linterOptions: { noInlineConfig: boolean };
+    };
+    expect(Object.keys(config.rules)).toEqual(["local/no-comments"]);
+    expect(config.linterOptions.noInlineConfig).toBe(true);
+  });
+});

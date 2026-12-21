@@ -1,6 +1,5 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-export PATH := env("PATH") + ":/Applications/Docker.app/Contents/Resources/bin"
 export NEXT_TELEMETRY_DISABLED := "1"
 
 image := "myjcard-web:local"
@@ -27,6 +26,7 @@ lockfiles: (_require "node")
 
 lint: (_require "pnpm")
     pnpm lint
+    pnpm exec eslint --config eslint.comments.config.mjs .
 
 format: (_require "pnpm")
     pnpm format
