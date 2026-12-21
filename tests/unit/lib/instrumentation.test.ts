@@ -46,6 +46,19 @@ describe("AC8 instrumentation.ts", () => {
     expect(registerOTel).toHaveBeenCalledOnce();
   });
 
+  it("ac8_register_fails_fast_on_an_invalid_log_level", async () => {
+    vi.stubEnv("OTEL_SDK_DISABLED", "true");
+    vi.stubEnv("LOG_LEVEL", "verbose");
+    await expect(register()).rejects.toThrow(/LOG_LEVEL/);
+  });
+
+  it("ac8_register_validates_before_starting_otel", async () => {
+    vi.stubEnv("OTEL_SDK_DISABLED", "false");
+    vi.stubEnv("LOG_LEVEL", "verbose");
+    await expect(register()).rejects.toThrow(/LOG_LEVEL/);
+    expect(registerOTel).not.toHaveBeenCalled();
+  });
+
   it("ac8_skips_otel_when_otel_sdk_disabled_is_true", async () => {
     vi.stubEnv("OTEL_SDK_DISABLED", "true");
     await register();

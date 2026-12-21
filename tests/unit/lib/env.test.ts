@@ -5,6 +5,7 @@ import {
   deploymentEnv,
   logLevel,
   otelEnabled,
+  validateServerEnv,
 } from "@/lib/env";
 
 describe("AC4 environment variables of §16.7", () => {
@@ -66,9 +67,60 @@ describe("AC4 environment variables of §16.7", () => {
     expect(() => logLevel({ LOG_LEVEL: "verbose" })).toThrow(/LOG_LEVEL/);
   });
 
-  it("ac4_otel_is_disabled_only_by_the_literal_true", () => {
-    expect(otelEnabled({ OTEL_SDK_DISABLED: "true" })).toBe(false);
-    expect(otelEnabled({ OTEL_SDK_DISABLED: "false" })).toBe(true);
+  it.each(["", "   "])("ac4_blank_log_level_counts_as_unset %j", (level) => {
+    expect(logLevel({ LOG_LEVEL: level })).toBe("info");
+  });
+
+  it.each([
+    ["INFO", "info"],
+    ["Debug", "debug"],
+    [" warn ", "warn"],
+  ])("ac4_log_level_ignores_case_and_spaces %j", (level, expected) => {
+    expect(logLevel({ LOG_LEVEL: level })).toBe(expected);
+  });
+
+  it("ac4_blank_deployment_env_counts_as_unset", () => {
+    expect(deploymentEnv({ MYJCARD_ENV: "  " })).toBe("unknown");
+  });
+
+  it.each([
+    ["true", false],
+    ["TRUE", false],
+    [" True ", false],
+    ["false", true],
+    ["1", true],
+    ["", true],
+  ])("ac4_otel_sdk_disabled_%j_enables_otel_%s", (value, enabled) => {
+    expect(otelEnabled({ OTEL_SDK_DISABLED: value })).toBe(enabled);
+  });
+
+  it("ac4_otel_is_enabled_when_unset", () => {
     expect(otelEnabled({})).toBe(true);
+  });
+
+  it.each([
+    "http://127.0.0.1:8000?x=1",
+    "http://127.0.0.1:8000/#frag",
+    "http://127.0.0.1:8000/api",
+    "http://127.0.0.1:8000/api/v1/",
+    "http://127.0.0.1:8000/?",
+    "http://127.0.0.1:8000#",
+  ])("ac4_api_internal_url_must_be_an_origin %s", (value) => {
+    expect(() => apiInternalUrl({ MYJCARD_API_INTERNAL_URL: value })).toThrow(
+      /MYJCARD_API_INTERNAL_URL/,
+    );
+  });
+
+  it("ac4_api_internal_url_accepts_https_and_a_root_slash", () => {
+    expect(
+      apiInternalUrl({ MYJCARD_API_INTERNAL_URL: "https://api:8000/" }),
+    ).toBe("https://api:8000");
+  });
+
+  it("ac4_server_env_is_validated_eagerly", () => {
+    expect(() => validateServerEnv({ LOG_LEVEL: "verbose" })).toThrow(
+      /LOG_LEVEL/,
+    );
+    expect(() => validateServerEnv({})).not.toThrow();
   });
 });

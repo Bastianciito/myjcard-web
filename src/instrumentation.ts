@@ -1,9 +1,10 @@
 import type { Instrumentation } from "next";
 
-import { otelEnabled } from "@/lib/env";
+import { otelEnabled, validateServerEnv } from "@/lib/env";
 import { SERVICE_NAME } from "@/lib/service";
 
 export async function register(): Promise<void> {
+  validateServerEnv(process.env);
   if (!otelEnabled(process.env)) {
     return;
   }
