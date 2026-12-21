@@ -26,7 +26,7 @@ lockfiles: (_require "node")
 
 lint: (_require "pnpm")
     pnpm lint
-    pnpm exec eslint --config eslint.comments.config.mjs .
+    pnpm exec eslint --config eslint.comments.config.mjs --no-inline-config .
 
 format: (_require "pnpm")
     pnpm format

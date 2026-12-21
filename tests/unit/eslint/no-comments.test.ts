@@ -1,7 +1,18 @@
-import { ESLint, RuleTester } from "eslint";
+import { ESLint, RuleTester, type Linter } from "eslint";
 import { describe, expect, it } from "vitest";
 
+import { commentsGate } from "../../../eslint-rules/comments-gate.mjs";
 import noComments from "../../../eslint-rules/no-comments.mjs";
+import gateConfig from "../../../eslint.comments.config.mjs";
+import projectConfig from "../../../eslint.config.mjs";
+
+function globalIgnores(config: readonly Linter.Config[]): string[][] {
+  return config
+    .filter((entry) =>
+      Object.keys(entry).every((key) => key === "ignores" || key === "name"),
+    )
+    .flatMap((entry) => (entry.ignores ? [entry.ignores.map(String)] : []));
+}
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -167,6 +178,7 @@ describe("AC12 directive comments cannot switch the gate off", () => {
   const gate = new ESLint({
     cwd,
     overrideConfigFile: "eslint.comments.config.mjs",
+    allowInlineConfig: false,
   });
 
   async function gateErrors(code: string, filePath = "src/example.ts") {
@@ -237,9 +249,75 @@ describe("AC12 directive comments cannot switch the gate off", () => {
   it("ac12_gate_runs_only_the_no_comments_rule", async () => {
     const config = (await gate.calculateConfigForFile("src/example.ts")) as {
       rules: Record<string, unknown>;
-      linterOptions: { noInlineConfig: boolean };
     };
     expect(Object.keys(config.rules)).toEqual(["local/no-comments"]);
-    expect(config.linterOptions.noInlineConfig).toBe(true);
+  });
+
+  it("ac12_legit_pragmas_produce_no_gate_warning", async () => {
+    const [result] = await gate.lintText(
+      "// eslint-disable-next-line no-console -- cli output\nconsole.error('x');\n",
+      { filePath: "scripts/example.mjs" },
+    );
+    expect(result?.messages).toEqual([]);
+  });
+
+  it("ac12_gate_ignores_exactly_the_project_global_ignores", () => {
+    expect(globalIgnores(gateConfig)).toEqual(globalIgnores(projectConfig));
+  });
+
+  it("ac12_gate_lints_every_file_the_project_lints", async () => {
+    const project = new ESLint({ cwd });
+    for (const filePath of [
+      "src/example.ts",
+      "scripts/example.mjs",
+      "eslint.config.mjs",
+      "next-env.d.ts",
+      ".next/server/app.js",
+      "coverage/index.js",
+    ]) {
+      expect(await gate.isPathIgnored(filePath), filePath).toBe(
+        await project.isPathIgnored(filePath),
+      );
+    }
+  });
+});
+
+describe("AC12 comments gate builder", () => {
+  const fixture: Linter.Config[] = [
+    { ignores: ["dist/**"] },
+    { name: "named-global", ignores: ["out/**"] },
+    { ignores: ["src/legacy/**"], rules: { "no-console": "off" } },
+    { files: ["**/*.ts"], ignores: ["**/*.d.ts"], rules: { semi: "error" } },
+    { files: ["**/*.ts"], languageOptions: { sourceType: "module" } },
+    { linterOptions: { reportUnusedDisableDirectives: "error" } },
+  ];
+
+  it("ac12_scoped_ignores_never_become_global_ignores", () => {
+    expect(globalIgnores(commentsGate(fixture))).toEqual([
+      ["dist/**"],
+      ["out/**"],
+    ]);
+  });
+
+  it("ac12_builder_strips_rules_and_keeps_parsing_settings", () => {
+    const built = commentsGate(fixture);
+    expect(
+      built.some((entry) => "rules" in entry && entry.rules?.["semi"]),
+    ).toBe(false);
+    expect(built).toContainEqual({
+      files: ["**/*.ts"],
+      languageOptions: { sourceType: "module" },
+    });
+    expect(built).toContainEqual({
+      files: ["**/*.ts"],
+      ignores: ["**/*.d.ts"],
+    });
+    expect(built.at(-1)).toEqual({
+      rules: { "local/no-comments": "error" },
+      linterOptions: {
+        reportUnusedDisableDirectives: "off",
+        reportUnusedInlineConfigs: "off",
+      },
+    });
   });
 });

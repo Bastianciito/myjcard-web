@@ -51,7 +51,7 @@ There are no `NEXT_PUBLIC_*` variables: the browser always calls the relative `/
 | `just image`       | Builds `myjcard-web:local`                                                                     |
 | `just image-check` | Builds the image and runs it read-only as `node`, checking the home page and its CSP nonce     |
 
-`just check` fails if `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or a Bun lockfile appears, and if any comment reaches the code or configuration: the local eslint rule `local/no-comments` accepts only a one-line `// eslint-disable-next-line <rule> -- <reason>` (never naming `local/no-comments`), `// @ts-expect-error <reason>` and the shebang. `just lint` also runs `eslint.comments.config.mjs`, which ignores every inline ESLint directive, so no `eslint-disable` comment can switch the rule off.
+`just check` fails if `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or a Bun lockfile appears, and if any comment reaches the code or configuration: the local eslint rule `local/no-comments` accepts only a one-line `// eslint-disable-next-line <rule> -- <reason>` (never naming `local/no-comments`), `// @ts-expect-error <reason>` and the shebang. `just lint` also runs `eslint --config eslint.comments.config.mjs --no-inline-config .`, which runs only `local/no-comments` over the same files and ignores every inline ESLint directive, so no `eslint-disable` comment can switch the rule off.
 
 The image runs with a read-only root filesystem and no `tmpfs`: image optimisation is off (media comes from `/api/v1/media`), `sharp` is left out of the standalone output and the proxy answers `/_next/image` with 404. The Docker image installs pnpm only after checking the tarball against the `sha512` in `packageManager`.
 
