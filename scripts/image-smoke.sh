@@ -77,7 +77,10 @@ grep -qi "^content-security-policy: default-src 'self'; script-src 'self' 'nonce
 ! grep -qi 'unsafe' "$work/home.headers" || fail "production CSP contains an unsafe source"
 ! grep -qi '^x-powered-by' "$work/home.headers" || fail "x-powered-by header is present"
 grep -q "nonce=\"${first_nonce}\"" "$work/home.html" || fail "page scripts do not carry the response nonce"
-! grep -o '<script[^>]*>' "$work/home.html" | grep -vq 'nonce=' || fail "a script tag has no nonce"
+script_tags="$(grep -o '<script[^>]*>' "$work/home.html" || true)"
+[[ -n "$script_tags" ]] || fail "home page has no script tags"
+unsigned_tags="$(grep -v 'nonce=' <<<"$script_tags" || true)"
+[[ -z "$unsigned_tags" ]] || fail "a script tag has no nonce: ${unsigned_tags%%$'\n'*}"
 
 stylesheet="$(grep -o '/_next/static/[^"]*\.css' "$work/home.html" | head -n 1)"
 [[ -n "$stylesheet" ]] || fail "page links no stylesheet"

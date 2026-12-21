@@ -9,7 +9,10 @@ RUN spec="$(node --print 'require("./package.json").packageManager')" \
  && cd /tmp \
  && tarball="$(npm pack --silent "${spec%%+*}")" \
  && actual="$(sha512sum "$tarball" | cut -d ' ' -f 1)" \
- && [ "$actual" = "$expected" ] \
+ && if [ "$actual" != "$expected" ]; then \
+      echo "pnpm tarball sha512 mismatch: expected $expected, got $actual" >&2; \
+      exit 1; \
+    fi \
  && npm install --global --ignore-scripts --no-audit --no-fund "./$tarball" \
  && rm "$tarball"
 RUN pnpm install --frozen-lockfile

@@ -188,7 +188,10 @@ describe("AC10 image of §16.10", () => {
     expect(deps).toContain('expected="${spec##*+sha512.}"');
     expect(deps).toContain('npm pack --silent "${spec%%+*}"');
     expect(deps).toMatch(/sha512sum "\$tarball"/);
-    expect(deps).toContain('[ "$actual" = "$expected" ]');
+    expect(deps).toContain('if [ "$actual" != "$expected" ]; then');
+    expect(deps).toContain(
+      'echo "pnpm tarball sha512 mismatch: expected $expected, got $actual" >&2',
+    );
     expect(deps).toContain('"./$tarball"');
   });
 
@@ -240,7 +243,10 @@ describe("AC11 just check runs eslint, prettier, tsc and vitest", () => {
     ["install", ["pnpm install --frozen-lockfile"]],
     [
       "lint",
-      ["pnpm lint", "pnpm exec eslint --config eslint.comments.config.mjs ."],
+      [
+        "pnpm lint",
+        "pnpm exec eslint --config eslint.comments.config.mjs --no-inline-config .",
+      ],
     ],
     ["format", ["pnpm format"]],
     ["typecheck", ["pnpm typecheck"]],
@@ -314,7 +320,7 @@ describe("AC12 zero comments in config files", () => {
 
   it("ac12_lint_recipe_runs_the_gate_that_ignores_inline_config", () => {
     expect(recipeBody("lint")).toContain(
-      "pnpm exec eslint --config eslint.comments.config.mjs .",
+      "pnpm exec eslint --config eslint.comments.config.mjs --no-inline-config .",
     );
   });
 });
