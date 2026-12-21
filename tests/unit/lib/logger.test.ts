@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Env } from "@/lib/env";
 import {
+  CIRCULAR,
+  UNREADABLE,
   createLogger,
   MAX_REDACTION_DEPTH,
   REDACTED,
@@ -136,6 +138,16 @@ describe("AC7 pino JSON logs of §9.2 with §9.3 redaction", () => {
     ["PASSWORD", { PASSWORD: "hunter2" }],
     ["refreshToken", { refreshToken: "abc" }],
     ["client_secret", { client_secret: "abc" }],
+    ["auth", { auth: "Bearer abc" }],
+    ["sid", { sid: "abc" }],
+    ["x-csrf", { "x-csrf": "abc" }],
+    ["csrfValue", { csrfValue: "abc" }],
+    ["bearer", { bearer: "abc" }],
+    ["jwt", { jwt: "abc" }],
+    ["id_jwt", { id_jwt: "abc" }],
+    ["passphrase", { passphrase: "abc" }],
+    ["privateKey", { privateKey: "abc" }],
+    ["privatekey", { privatekey: "abc" }],
   ])("ac7_redacts_top_level %s", (key, payload) => {
     const { logger, lines } = capture();
     logger.info(payload, "redaction.checked");
@@ -293,5 +305,137 @@ describe("AC7 pino JSON logs of §9.2 with §9.3 redaction", () => {
       "redaction.checked",
     );
     expect(JSON.stringify(lines)).not.toContain("topsecret");
+  });
+
+  it("ac7_redacts_own_properties_of_an_error_under_err", () => {
+    const { logger, lines } = capture();
+    logger.error(
+      {
+        err: Object.assign(new Error("boom"), {
+          headers: { authorization: "Bearer LEAK1" },
+          token: "LEAK2",
+        }),
+      },
+      "request.failed",
+    );
+    const serialised = JSON.stringify(lines);
+    expect(serialised).not.toContain("LEAK1");
+    expect(serialised).not.toContain("LEAK2");
+    expect(lines[0]?.err).toMatchObject({
+      type: "Error",
+      message: "boom",
+      headers: { authorization: REDACTED },
+      token: REDACTED,
+    });
+    expect(String((lines[0]?.err as { stack?: string }).stack)).toContain(
+      "Error: boom",
+    );
+  });
+
+  it("ac7_redacts_a_top_level_error", () => {
+    const { logger, lines } = capture();
+    logger.error(
+      Object.assign(new Error("boom"), { cookie: "__Host-session=LEAK3" }),
+    );
+    expect(JSON.stringify(lines)).not.toContain("LEAK3");
+    expect(lines[0]?.err).toMatchObject({ message: "boom", cookie: REDACTED });
+  });
+
+  it("ac7_redacts_inside_an_error_cause", () => {
+    const { logger, lines } = capture();
+    const cause = Object.assign(new Error("inner"), {
+      headers: { Authorization: "Bearer LEAK4" },
+    });
+    logger.error({ err: new Error("outer", { cause }) }, "request.failed");
+    expect(JSON.stringify(lines)).not.toContain("LEAK4");
+  });
+
+  it("ac7_redacts_class_instances", () => {
+    class Req {
+      readonly method = "GET";
+      readonly headers = { authorization: "Bearer LEAK5", accept: "*/*" };
+    }
+    const { logger, lines } = capture();
+    logger.info({ req: new Req() }, "redaction.checked");
+    expect(JSON.stringify(lines)).not.toContain("LEAK5");
+    expect(lines[0]?.req).toEqual({
+      method: "GET",
+      headers: { authorization: REDACTED, accept: "*/*" },
+    });
+  });
+
+  it("ac7_redacts_the_result_of_to_json", () => {
+    const { logger, lines } = capture();
+    const value = { toJSON: () => ({ token: "LEAK6", kept: 1 }) };
+    logger.info({ extra: value }, "redaction.checked");
+    expect(lines[0]?.extra).toEqual({ token: REDACTED, kept: 1 });
+  });
+
+  it("ac7_redacts_bindings_set_after_creation", () => {
+    const { logger, lines } = capture();
+    const child = logger.child({ request_id: "01JF" });
+    child.setBindings({ cookie: "__Host-session=LEAK7" });
+    child.info("redaction.checked");
+    expect(JSON.stringify(lines)).not.toContain("LEAK7");
+    expect(lines[0]).toMatchObject({ request_id: "01JF", cookie: REDACTED });
+  });
+
+  it("ac7_redacts_bindings_set_on_the_root_logger", () => {
+    const { logger, lines } = capture();
+    logger.setBindings({ authorization: "Bearer LEAK8" });
+    logger.info("redaction.checked");
+    expect(JSON.stringify(lines)).not.toContain("LEAK8");
+  });
+
+  it("ac7_a_self_cycle_is_marked_and_stays_bounded", () => {
+    const node: Record<string, unknown> = {};
+    for (let index = 0; index < 10; index += 1) {
+      node[`edge${index}`] = node;
+    }
+    const { logger, lines } = capture();
+    const started = performance.now();
+    logger.info({ extra: node }, "redaction.checked");
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(lines[0]?.extra).toMatchObject({ edge0: CIRCULAR, edge9: CIRCULAR });
+  });
+
+  it("ac7_shared_non_cyclic_references_are_kept", () => {
+    const shared = { rating: 3 };
+    const { logger, lines } = capture();
+    logger.info({ extra: { a: shared, b: shared } }, "redaction.checked");
+    expect(lines[0]?.extra).toEqual({ a: { rating: 3 }, b: { rating: 3 } });
+  });
+
+  it("ac7_a_proto_key_is_kept_as_data", () => {
+    const { logger, lines } = capture();
+    logger.info(
+      JSON.parse('{"extra":{"__proto__":{"rating":3}}}') as object,
+      "redaction.checked",
+    );
+    expect(JSON.stringify(lines[0]?.extra)).toBe('{"__proto__":{"rating":3}}');
+  });
+
+  it("ac7_a_throwing_getter_does_not_break_the_log_call", () => {
+    const extra = {
+      kept: 1,
+      get broken(): never {
+        throw new Error("getter LEAK9");
+      },
+    };
+    const { logger, lines } = capture();
+    expect(() => logger.info({ extra }, "redaction.checked")).not.toThrow();
+    expect(lines[0]?.extra).toEqual({ kept: 1, broken: UNREADABLE });
+    expect(JSON.stringify(lines)).not.toContain("LEAK9");
+  });
+
+  it("ac7_a_throwing_to_json_does_not_break_the_log_call", () => {
+    const extra = {
+      toJSON(): never {
+        throw new Error("toJSON LEAK10");
+      },
+    };
+    const { logger, lines } = capture();
+    expect(() => logger.info({ extra }, "redaction.checked")).not.toThrow();
+    expect(lines[0]?.extra).toBe(UNREADABLE);
   });
 });
