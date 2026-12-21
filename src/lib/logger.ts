@@ -2,49 +2,12 @@ import { isSpanContextValid, trace } from "@opentelemetry/api";
 import pino, { type DestinationStream, type Logger } from "pino";
 
 import { deploymentEnv, logLevel, type Env } from "@/lib/env";
+import { redactFields } from "@/lib/redact";
 import { SERVICE_NAME } from "@/lib/service";
 
 import packageJson from "../../package.json" with { type: "json" };
 
-export const REDACTED = "[REDACTED]";
-
-const SENSITIVE_KEYS = [
-  "authorization",
-  "proxy-authorization",
-  "cookie",
-  "set-cookie",
-  "password",
-  "token",
-  "access_token",
-  "refresh_token",
-  "csrf_token",
-  "x-csrf-token",
-  "secret",
-  "fields",
-  "note_fields",
-];
-
-const MAX_NESTING = 3;
-
-function keyPath(key: string): string {
-  return /^[A-Za-z_]\w*$/.test(key) ? key : `["${key}"]`;
-}
-
-function joinPath(prefix: string, key: string): string {
-  const path = keyPath(key);
-  return path.startsWith("[") ? `${prefix}${path}` : `${prefix}.${path}`;
-}
-
-function pathsAtEveryDepth(key: string): string[] {
-  return Array.from({ length: MAX_NESTING + 1 }, (_, depth) => {
-    if (depth === 0) {
-      return keyPath(key);
-    }
-    return joinPath(Array.from({ length: depth }, () => "*").join("."), key);
-  });
-}
-
-export const REDACT_PATHS = SENSITIVE_KEYS.flatMap(pathsAtEveryDepth);
+export { MAX_REDACTION_DEPTH, REDACTED, TRUNCATED } from "@/lib/redact";
 
 function traceContext(): Record<string, string> {
   const spanContext = trace.getActiveSpan()?.spanContext();
@@ -52,6 +15,14 @@ function traceContext(): Record<string, string> {
     return {};
   }
   return { trace_id: spanContext.traceId, span_id: spanContext.spanId };
+}
+
+function redactChildBindings(logger: Logger): Logger {
+  const createChild = logger.child;
+  logger.child = function child(this: Logger, bindings, options) {
+    return createChild.call(this, redactFields(bindings), options);
+  } as Logger["child"];
+  return logger;
 }
 
 export type LoggerOptions = {
@@ -72,11 +43,15 @@ export function createLogger({
       env: deploymentEnv(env),
     },
     timestamp: () => `,"ts":"${new Date().toISOString()}"`,
-    formatters: { level: (label: string) => ({ level: label }) },
+    formatters: {
+      level: (label: string) => ({ level: label }),
+      log: redactFields,
+    },
     mixin: traceContext,
-    redact: { paths: REDACT_PATHS, censor: REDACTED },
   };
-  return destination === undefined ? pino(options) : pino(options, destination);
+  return redactChildBindings(
+    destination === undefined ? pino(options) : pino(options, destination),
+  );
 }
 
 export const logger = createLogger();

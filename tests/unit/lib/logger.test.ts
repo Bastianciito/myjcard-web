@@ -4,7 +4,12 @@ import { trace } from "@opentelemetry/api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Env } from "@/lib/env";
-import { createLogger, REDACTED } from "@/lib/logger";
+import {
+  createLogger,
+  MAX_REDACTION_DEPTH,
+  REDACTED,
+  TRUNCATED,
+} from "@/lib/logger";
 
 import packageJson from "../../../package.json" with { type: "json" };
 
@@ -117,6 +122,20 @@ describe("AC7 pino JSON logs of §9.2 with §9.3 redaction", () => {
     ["secret", { secret: "abc" }],
     ["fields", { fields: { Front: "猫" } }],
     ["note_fields", { note_fields: { Front: "猫" } }],
+    ["session", { session: "abc" }],
+    ["session_id", { session_id: "abc" }],
+    ["api_key", { api_key: "abc" }],
+    ["x-api-key", { "x-api-key": "abc" }],
+    ["pat", { pat: "mjc_pat_x_y" }],
+    ["Authorization", { Authorization: "Bearer mjc_pat_x_y" }],
+    ["Proxy-Authorization", { "Proxy-Authorization": "Basic abc" }],
+    ["Cookie", { Cookie: "__Host-session=abc" }],
+    ["Set-Cookie", { "Set-Cookie": "__Host-session=abc" }],
+    ["X-CSRF-Token", { "X-CSRF-Token": "abc" }],
+    ["X-Api-Key", { "X-Api-Key": "abc" }],
+    ["PASSWORD", { PASSWORD: "hunter2" }],
+    ["refreshToken", { refreshToken: "abc" }],
+    ["client_secret", { client_secret: "abc" }],
   ])("ac7_redacts_top_level %s", (key, payload) => {
     const { logger, lines } = capture();
     logger.info(payload, "redaction.checked");
@@ -167,6 +186,97 @@ describe("AC7 pino JSON logs of §9.2 with §9.3 redaction", () => {
       password: REDACTED,
       rating: 3,
     });
+  });
+
+  it("ac7_redacts_capitalised_headers_at_any_nesting", () => {
+    const { logger, lines } = capture();
+    logger.info(
+      {
+        http: {
+          request: {
+            headers: {
+              Authorization: "Bearer topsecret",
+              Cookie: "__Host-session=topsecret",
+              "Set-Cookie": "__Host-session=topsecret",
+              "X-CSRF-Token": "topsecret",
+              Accept: "text/html",
+            },
+          },
+        },
+      },
+      "redaction.checked",
+    );
+    expect(lines[0]?.http).toEqual({
+      request: {
+        headers: {
+          Authorization: REDACTED,
+          Cookie: REDACTED,
+          "Set-Cookie": REDACTED,
+          "X-CSRF-Token": REDACTED,
+          Accept: "text/html",
+        },
+      },
+    });
+  });
+
+  it("ac7_redacts_inside_arrays", () => {
+    const { logger, lines } = capture();
+    logger.info(
+      { extra: { notes: [{ id: "a", fields: { Front: "猫" } }] } },
+      "redaction.checked",
+    );
+    expect(lines[0]?.extra).toEqual({
+      notes: [{ id: "a", fields: REDACTED }],
+    });
+  });
+
+  it("ac7_redacts_child_logger_bindings", () => {
+    const { logger, lines } = capture();
+    logger
+      .child({ headers: { Authorization: "Bearer topsecret" } })
+      .info("redaction.checked");
+    expect(lines[0]?.headers).toEqual({ Authorization: REDACTED });
+  });
+
+  it("ac7_redacts_grandchild_logger_bindings", () => {
+    const { logger, lines } = capture();
+    logger
+      .child({ request_id: "01JF" })
+      .child({ Cookie: "__Host-session=topsecret" })
+      .info("redaction.checked");
+    expect(lines[0]).toMatchObject({ request_id: "01JF", Cookie: REDACTED });
+  });
+
+  it("ac7_redaction_depth_is_bounded_and_deeper_values_are_dropped", () => {
+    const nested: Record<string, unknown> = { token: "topsecret" };
+    let value: Record<string, unknown> = nested;
+    for (let depth = 0; depth < MAX_REDACTION_DEPTH + 2; depth += 1) {
+      value = { level: value };
+    }
+    const { logger, lines } = capture();
+    logger.info({ extra: value }, "redaction.checked");
+    const serialised = JSON.stringify(lines);
+    expect(serialised).not.toContain("topsecret");
+    expect(serialised).toContain(TRUNCATED);
+  });
+
+  it("ac7_redaction_keeps_errors_and_non_plain_values", () => {
+    const { logger, lines } = capture();
+    logger.info(
+      { at: new Date("2026-12-21T00:00:00.000Z"), extra: { rating: 3 } },
+      "redaction.checked",
+    );
+    expect(lines[0]).toMatchObject({
+      at: "2026-12-21T00:00:00.000Z",
+      extra: { rating: 3 },
+    });
+  });
+
+  it("ac7_redaction_does_not_mutate_the_logged_object", () => {
+    const payload = { headers: { Authorization: "Bearer x" } };
+    const { logger } = capture();
+    logger.info(payload, "redaction.checked");
+    expect(payload.headers.Authorization).toBe("Bearer x");
   });
 
   it("ac7_redaction_leaves_no_secret_in_the_serialised_line", () => {
