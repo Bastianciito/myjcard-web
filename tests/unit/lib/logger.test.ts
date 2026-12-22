@@ -470,6 +470,15 @@ describe("AC11 hardened logger redaction from WP-004 r3", () => {
     },
   );
 
+  it.each(["pwd", "accessKey", "auth_key", "x-auth", "X-AUTH"])(
+    "ac12_short_credential_names_are_redacted %s",
+    (key) => {
+      const { logger, lines } = capture();
+      logger.info({ extra: { [key]: "LEAK18" } }, "redaction.checked");
+      expect(lines[0]?.extra).toEqual({ [key]: REDACTED });
+    },
+  );
+
   it("ac11_logged_error_type_is_the_constructor_name", () => {
     class HttpError extends Error {}
     const { logger, lines } = capture();

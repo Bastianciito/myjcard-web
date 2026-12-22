@@ -96,6 +96,44 @@ describe("AC11 hardened redaction from WP-004 r3", () => {
     expect(isSensitiveKey(key)).toBe(true);
   });
 
+  it.each([
+    "pwd",
+    "userPwd",
+    "user_pwd",
+    "user-pwd",
+    "PWD",
+    "accessKey",
+    "access_key",
+    "access-key",
+    "ACCESS_KEY",
+    "authKey",
+    "auth_key",
+    "auth-key",
+    "AUTH_KEY",
+    "xAuth",
+    "x_auth",
+    "x-auth",
+    "X-AUTH",
+  ])("ac12_short_credential_names_match %s", (key) => {
+    expect(isSensitiveKey(key)).toBe(true);
+  });
+
+  it("ac12_short_credential_names_are_redacted_in_a_line", () => {
+    expect(
+      JSON.parse(
+        redactLine(
+          '{"pwd":"LEAK","accessKey":"LEAK","auth_key":"LEAK","X-Auth":"LEAK","n":1}',
+        ),
+      ),
+    ).toEqual({
+      pwd: REDACTED,
+      accessKey: REDACTED,
+      auth_key: REDACTED,
+      "X-Auth": REDACTED,
+      n: 1,
+    });
+  });
+
   it.each(["passed", "pass_count", "word", "authored_by", "note_id"])(
     "ac11_names_without_a_sensitive_part_are_kept %s",
     (key) => {

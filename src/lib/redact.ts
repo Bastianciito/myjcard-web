@@ -24,6 +24,10 @@ const SENSITIVE_KEY_PARTS = [
   "csrf",
   "bearer",
   "jwt",
+  "pwd",
+  "accesskey",
+  "authkey",
+  "xauth",
 ];
 
 type Fields = Record<string, unknown>;
