@@ -7,28 +7,35 @@ export const UNREADABLE = "[Unreadable]";
 export const MAX_REDACTION_DEPTH = 8;
 export const REDACTION_FAILED_EVENT = "log.redaction_failed";
 
-const SENSITIVE_KEYS = new Set(["pat", "auth", "sid", "fields", "notefields"]);
+export const SENSITIVE_KEYS: ReadonlySet<string> = new Set([
+  "pat",
+  "auth",
+  "sid",
+  "fields",
+  "notefields",
+]);
 
-const SENSITIVE_KEY_PARTS = [
+export const SENSITIVE_KEY_PARTS: readonly string[] = Object.freeze([
   "authorization",
   "cookie",
   "password",
   "passwd",
+  "pwd",
   "passphrase",
   "secret",
   "token",
-  "session",
   "apikey",
+  "accesskey",
+  "authkey",
+  "xauth",
+  "session",
   "credential",
   "privatekey",
   "csrf",
   "bearer",
   "jwt",
-  "pwd",
-  "accesskey",
-  "authkey",
-  "xauth",
-];
+  "inputvalue",
+]);
 
 type Fields = Record<string, unknown>;
 

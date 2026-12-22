@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   REDACTED,
   REDACTION_FAILED_EVENT,
+  SENSITIVE_KEYS,
+  SENSITIVE_KEY_PARTS,
   UNREADABLE,
   isSensitiveKey,
   redactFields,
@@ -116,6 +118,42 @@ describe("AC11 hardened redaction from WP-004 r3", () => {
     "X-AUTH",
   ])("ac12_short_credential_names_match %s", (key) => {
     expect(isSensitiveKey(key)).toBe(true);
+  });
+
+  it.each(["inputValue", "input_value", "input-value", "INPUT_VALUE"])(
+    "ac12_validation_input_names_match %s",
+    (key) => {
+      expect(isSensitiveKey(key)).toBe(true);
+    },
+  );
+
+  it("ac12_sensitive_name_set_matches_the_api_exactly", () => {
+    expect([...SENSITIVE_KEYS].sort()).toEqual(
+      ["pat", "auth", "sid", "fields", "notefields"].sort(),
+    );
+    expect([...SENSITIVE_KEY_PARTS].sort()).toEqual(
+      [
+        "authorization",
+        "cookie",
+        "password",
+        "passwd",
+        "pwd",
+        "passphrase",
+        "secret",
+        "token",
+        "apikey",
+        "accesskey",
+        "authkey",
+        "xauth",
+        "session",
+        "credential",
+        "privatekey",
+        "csrf",
+        "bearer",
+        "jwt",
+        "inputvalue",
+      ].sort(),
+    );
   });
 
   it("ac12_short_credential_names_are_redacted_in_a_line", () => {
