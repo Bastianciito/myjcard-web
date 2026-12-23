@@ -8,7 +8,7 @@ Status: skeleton. It renders a home page and wires the tooling, logging, tracing
 
 | Tool                                                         | Version                                      |
 | ------------------------------------------------------------ | -------------------------------------------- |
-| Node.js                                                      | 24 LTS (`.nvmrc`, `engines.node`)            |
+| Node.js                                                      | 24 LTS, the image version (`.nvmrc`)         |
 | [pnpm](https://pnpm.io)                                      | 10, pinned exactly by `packageManager`       |
 | [`just`](https://just.systems)                               | 1.30 or newer                                |
 | [`pre-commit`](https://pre-commit.com)                       | 4 or newer                                   |
@@ -55,9 +55,9 @@ Any `OTEL_SDK_DISABLED` value other than `true` leaves tracing on. Spans go to `
 
 `just check` fails if `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or a Bun lockfile appears, and if any comment reaches the code or configuration: the local eslint rule `local/no-comments` accepts only a one-line `// eslint-disable-next-line <rule> -- <reason>` (never naming `local/no-comments`), `// @ts-expect-error <reason>` and the shebang. `just lint` also runs `eslint --config eslint.comments.config.mjs --no-inline-config .`, which runs only `local/no-comments` over the same files and ignores every inline ESLint directive, so no `eslint-disable` comment can switch the rule off.
 
-The local eslint rule `local/no-logger-interpolation` bans printf-style arguments in logger calls, because redaction works by field name: write `logger.info("deck.opened")` or `logger.info({ extra: { count } }, "deck.opened")`, never `logger.info("deck %s", name)`.
+The local eslint rule `local/no-logger-interpolation` bans printf-style arguments in logger calls, because redaction works by field name: write `logger.info("deck.opened")` or `logger.info({ extra: { count } }, "deck.opened")`, never `logger.info("deck %s", name)`. To log an error with a constant event, write `logger.error({ err: error }, EVENT)`: the rule rejects `logger.error(error, EVENT)` when it cannot see that `error` is not a message.
 
-The image runs with a read-only root filesystem and no `tmpfs`: image optimisation is off (media comes from `/api/v1/media`), `sharp` is left out of the standalone output and the proxy answers `/_next/image` with 404. The runtime image has no `npm`, `apt`, `dpkg` or `su` and no setuid or setgid bit; the package database in `/var/lib/dpkg` stays because image scanners read it. The Docker image installs pnpm only after checking the tarball against the `sha512` in `packageManager`.
+The image runs with a read-only root filesystem and no `tmpfs`: image optimisation is off (media comes from `/api/v1/media`), `sharp` is left out of the standalone output and the proxy answers `/_next/image` with 404. The runtime image has no `npm`, `apt`, `dpkg` or `su` and no setuid bit, setgid bit or file capability; the package database in `/var/lib/dpkg` stays because image scanners read it. The Docker image installs pnpm only after checking the tarball against the `sha512` in `packageManager`.
 
 ## Contributing
 

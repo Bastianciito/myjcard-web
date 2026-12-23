@@ -29,6 +29,7 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack 
       /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-* \
       /usr/bin/apt /usr/bin/apt-* /usr/lib/apt \
       /usr/bin/dpkg /usr/bin/dpkg-* /usr/sbin/dpkg-* /usr/lib/dpkg /usr/libexec/dpkg \
+      /etc/cron.daily/apt-compat /etc/cron.daily/dpkg \
       /usr/bin/su
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \

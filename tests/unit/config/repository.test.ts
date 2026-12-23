@@ -234,6 +234,11 @@ describe("AC10 image of §16.10", () => {
       "/usr/bin/dpkg-*",
       "/usr/sbin/dpkg-*",
       "/usr/bin/su",
+      "/usr/lib/apt",
+      "/usr/lib/dpkg",
+      "/usr/libexec/dpkg",
+      "/etc/cron.daily/apt-compat",
+      "/etc/cron.daily/dpkg",
     ]) {
       expect(removals).toContain(path);
     }
@@ -245,6 +250,37 @@ describe("AC10 image of §16.10", () => {
     expect(smoke).toContain("docker export");
     expect(smoke).toContain("(apt|apt-[^/]*|dpkg|dpkg-[^/]*|su)$");
     expect(smoke).toContain("test -s /var/lib/dpkg/status");
+  });
+
+  it("wp007_image_check_pins_the_setuid_and_setgid_check", () => {
+    const smoke = repoFile("scripts/image-smoke.sh");
+    const pattern = /grep -E '(\^\(\.\{3\}[^']*)' "\$work\/modes\.txt"/.exec(
+      smoke,
+    )?.[1];
+    expect(pattern).toBeDefined();
+    const special = new RegExp(pattern ?? "");
+    for (const mode of [
+      "-rwsr-xr-x",
+      "-rwSr--r--",
+      "drwxrwsr-x",
+      "-rw-r-Sr--",
+    ]) {
+      expect(`${mode} 0 0 file`).toMatch(special);
+    }
+    for (const mode of ["-rwxr-xr-x", "drwxrwxrwt", "lrwxrwxrwx"]) {
+      expect(`${mode} 0 0 sss`).not.toMatch(special);
+    }
+    expect(smoke).toMatch(/\[\[ -z "\$special_modes" \]\] \|\| fail/);
+    expect(stages.at(-1)).toContain(
+      "RUN find / -xdev -perm /6000 -exec chmod ug-s {} +",
+    );
+  });
+
+  it("wp007_image_check_looks_for_helpers_and_file_capabilities", () => {
+    const smoke = repoFile("scripts/image-smoke.sh");
+    expect(smoke).toMatch(/\[\[ -z "\$package_helpers" \]\] \|\| fail/);
+    expect(smoke).toMatch(/\[\[ -z "\$capabilities" \]\] \|\| fail/);
+    expect(smoke).toContain("the capability scan missed a planted capability");
   });
 
   it("ac10_build_context_is_an_allowlist", () => {
