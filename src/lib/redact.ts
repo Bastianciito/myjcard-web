@@ -42,7 +42,7 @@ type Fields = Record<string, unknown>;
 type Walk = { depth: number; ancestors: WeakSet<object> };
 
 function compactKey(key: string): string {
-  return key.toLowerCase().replace(/[-_]/g, "");
+  return key.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
 
 export function isSensitiveKey(key: string): boolean {

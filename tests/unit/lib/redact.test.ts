@@ -127,6 +127,30 @@ describe("AC11 hardened redaction from WP-004 r3", () => {
     },
   );
 
+  it.each([
+    "access.key",
+    "access key",
+    "x auth",
+    "x.auth",
+    "X:Auth",
+    "private/key",
+    "api\u00a0key",
+    "note.fields",
+    "p.a.t",
+    "$pwd",
+    "pass\u200bword",
+  ])("r2_names_match_without_their_non_alphanumeric_characters %j", (key) => {
+    expect(isSensitiveKey(key)).toBe(true);
+    expect(redactFields({ [key]: "LEAK" })).toEqual({ [key]: REDACTED });
+  });
+
+  it.each(["note.id", "http.route", "pat\u00e9", "a\u00f1o.auth", "..."])(
+    "r2_names_keep_their_letters_when_compared %j",
+    (key) => {
+      expect(isSensitiveKey(key)).toBe(false);
+    },
+  );
+
   it("ac12_sensitive_name_set_matches_the_api_exactly", () => {
     expect([...SENSITIVE_KEYS].sort()).toEqual(
       ["pat", "auth", "sid", "fields", "notefields"].sort(),
