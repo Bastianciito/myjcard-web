@@ -6,11 +6,11 @@ import noComments from "../../../eslint-rules/no-comments.mjs";
 import gateConfig from "../../../eslint.comments.config.mjs";
 import projectConfig from "../../../eslint.config.mjs";
 
+const META_KEYS = new Set(["ignores", "name", "basePath"]);
+
 function globalIgnores(config: readonly Linter.Config[]): string[][] {
   return config
-    .filter((entry) =>
-      Object.keys(entry).every((key) => key === "ignores" || key === "name"),
-    )
+    .filter((entry) => Object.keys(entry).every((key) => META_KEYS.has(key)))
     .flatMap((entry) => (entry.ignores ? [entry.ignores.map(String)] : []));
 }
 
@@ -286,6 +286,9 @@ describe("AC12 comments gate builder", () => {
   const fixture: Linter.Config[] = [
     { ignores: ["dist/**"] },
     { name: "named-global", ignores: ["out/**"] },
+    { basePath: "packages", ignores: ["gen/**"] },
+    { basePath: "src", ignores: ["old/**"], rules: { "no-console": "off" } },
+    { basePath: "src", rules: { "no-alert": "off" } },
     { ignores: ["src/legacy/**"], rules: { "no-console": "off" } },
     { files: ["**/*.ts"], ignores: ["**/*.d.ts"], rules: { semi: "error" } },
     { files: ["**/*.ts"], languageOptions: { sourceType: "module" } },
@@ -296,7 +299,42 @@ describe("AC12 comments gate builder", () => {
     expect(globalIgnores(commentsGate(fixture))).toEqual([
       ["dist/**"],
       ["out/**"],
+      ["gen/**"],
     ]);
+  });
+
+  it("wp007_base_path_is_a_meta_key_like_name", () => {
+    const built = commentsGate(fixture);
+    expect(built).toContainEqual({ basePath: "packages", ignores: ["gen/**"] });
+    expect(built.filter((entry) => entry.basePath === "src")).toEqual([]);
+  });
+
+  it("wp007_gate_ignores_the_same_paths_as_a_config_with_base_path", async () => {
+    const cwd = new URL("../../..", import.meta.url).pathname;
+    const linterFor = (overrideConfig: Linter.Config[]) =>
+      new ESLint({ cwd, overrideConfigFile: true, overrideConfig });
+    const project = linterFor(fixture);
+    const gate = linterFor(
+      commentsGate(fixture).map((entry) =>
+        entry.rules
+          ? {
+              ...entry,
+              plugins: { local: { rules: { "no-comments": noComments } } },
+            }
+          : entry,
+      ),
+    );
+    const paths = {
+      "src/old/a.js": false,
+      "src/legacy/a.js": false,
+      "packages/gen/a.js": true,
+      "packages/src/a.js": false,
+      "dist/a.js": true,
+    };
+    for (const [path, ignored] of Object.entries(paths)) {
+      expect(await project.isPathIgnored(path), path).toBe(ignored);
+      expect(await gate.isPathIgnored(path), path).toBe(ignored);
+    }
   });
 
   it("ac12_builder_strips_rules_and_keeps_parsing_settings", () => {
