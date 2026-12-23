@@ -58,8 +58,244 @@ describe("WP-007 local eslint rule no-logger-interpolation", () => {
         "cyclic_variables",
         'let a = b; let b = a; a.info("text %s", value);',
       ),
+      valid("a_new_error_as_fields", 'logger.error(new Error("x"), EVENT);'),
+      valid("an_array_as_fields", "logger.info([first, second], EVENT);"),
+      valid(
+        "a_child_of_something_else",
+        'family.child({ a }).info("text %s", value);',
+      ),
+      valid(
+        "an_error_field_and_a_named_event",
+        "logger.error({ err: error }, EVENT);",
+      ),
+      valid(
+        "a_method_called_with_an_event",
+        'logger.info.call(logger, "deck.opened");',
+      ),
+      valid(
+        "a_method_called_with_fields_and_an_event",
+        'logger.info.call(logger, fields, "deck.opened");',
+      ),
+      valid(
+        "a_method_applied_to_fields_and_an_event",
+        'logger.info.apply(logger, [fields, "deck.opened"]);',
+      ),
+      valid("a_method_applied_to_nothing", "logger.info.apply(logger);"),
+      valid(
+        "a_bound_method_with_an_event",
+        'const write = logger.info.bind(logger); write("deck.opened"); write(fields, "deck.opened");',
+      ),
+      valid(
+        "a_bound_event",
+        'const write = logger.info.bind(logger, "deck.opened"); write();',
+      ),
+      valid(
+        "a_method_alias_with_an_event",
+        'const write = logger.info; write("deck.opened");',
+      ),
+      valid(
+        "a_destructured_method_with_an_event",
+        'const { info } = logger; info("deck.opened");',
+      ),
+      valid(
+        "methods_of_other_objects",
+        'const { error } = toast; error("text", value); const { info: tell } = useToast(); tell("text", value);',
+      ),
+      valid(
+        "other_functions_called_indirectly",
+        'format.call(null, "text %s", value); toast.error.apply(toast, values); handler.bind(null, "a", b)();',
+      ),
+      valid(
+        "functions_named_like_a_level",
+        'function error(text, value) {} error("text", value); info("text", value);',
+      ),
+      valid(
+        "results_of_a_logger_method",
+        'const enabled = logger.isLevelEnabled("info"); enabled.info("text", value);',
+      ),
+      valid(
+        "other_types_in_a_union",
+        'function run(out: Toast | undefined) { out?.info("text", value); }',
+      ),
+      valid(
+        "other_destructured_parameters",
+        'function run({ toast: out, dialog }) { out.info("text", value); dialog.info("text", value); }',
+      ),
+      valid(
+        "other_destructured_types",
+        'function run({ out }: { out: Toast; other: Logger }) { out.info("text", value); }',
+      ),
+      valid(
+        "other_class_fields",
+        'class Deck { out: Toast; other: Logger; #other: Toast; run() { this.out.info("text", value); this.#other.info("text", value); this.missing.info("text", value); } }',
+      ),
+      valid(
+        "fields_of_another_class",
+        'class Deck { out: Logger; } class Card { run() { this.out.info("text", value); } }',
+      ),
+      valid(
+        "fields_outside_a_class",
+        'function run() { this.out.info("text", value); }',
+      ),
+      valid(
+        "cyclic_fields_and_methods",
+        'class Deck { out = this.out; run() { this.out.info("text", value); } } let a = b; let b = a; a("text", value);',
+      ),
+      valid(
+        "factories_of_other_objects",
+        'getToaster().info("text", value); openDialog().info("text", value); make()("text", value);',
+      ),
+      valid(
+        "upper_case_names_that_end_like_log",
+        'CATALOG.info("text", value); DIALOG.error("text", value);',
+      ),
+      valid(
+        "computed_keys",
+        'const { [key]: out } = source; out.info("text", value); logger["child"]("text", value);',
+      ),
     ],
     invalid: [
+      invalid("a_called_method", 'logger.info.call(logger, "deck %s", name);'),
+      invalid("a_called_method_with_spread", "logger.info.call(...values);"),
+      invalid(
+        "an_optional_called_method",
+        'logger?.info?.call(logger, "deck %s", name);',
+      ),
+      invalid(
+        "an_applied_method",
+        'logger.info.apply(logger, ["deck %s", name]);',
+      ),
+      invalid(
+        "an_applied_method_with_unknown_arguments",
+        "logger.info.apply(logger, values);",
+      ),
+      invalid("an_applied_method_with_spread", "logger.info.apply(...values);"),
+      invalid(
+        "a_bound_method_call",
+        'logger.info.bind(logger)("deck %s", name);',
+      ),
+      invalid(
+        "a_bound_method_variable",
+        'const write = logger.info.bind(logger); write("deck %s", name);',
+      ),
+      invalid(
+        "arguments_bound_early",
+        'logger.info.bind(logger, "deck %s", name);',
+      ),
+      invalid(
+        "a_value_after_a_bound_message",
+        'const write = logger.info.bind(logger, "deck %s"); write(name);',
+      ),
+      invalid(
+        "a_called_alias",
+        'const write = logger.info; write.call(logger, "deck %s", name);',
+      ),
+      invalid(
+        "a_method_alias",
+        'const write = logger.info; write("deck %s", name);',
+      ),
+      invalid(
+        "a_child_method_alias",
+        'const write = logger.child({ a }).info; write("deck %s", name);',
+      ),
+      invalid(
+        "an_alias_of_an_alias",
+        'const write = logger.info; const again = write; again("deck %s", name);',
+      ),
+      invalid(
+        "a_conditional_method",
+        'const write = quiet ? logger.debug : logger.info; write("deck %s", name);',
+      ),
+      invalid(
+        "a_fallback_method",
+        'const write = custom ?? logger.info; write("deck %s", name);',
+      ),
+      invalid(
+        "a_destructured_method",
+        'const { info } = logger; info("deck %s", name);',
+      ),
+      invalid(
+        "a_renamed_destructured_method",
+        'const { info: write } = logger; write("deck %s", name);',
+      ),
+      invalid(
+        "a_nested_destructured_method",
+        'const { logger: { info } } = tools; info("deck %s", name);',
+      ),
+      invalid(
+        "a_method_assigned_by_destructuring",
+        'let info; ({ info } = logger); info("deck %s", name);',
+      ),
+      invalid(
+        "a_method_destructured_from_a_typed_parameter",
+        'function run({ info }: Logger) { info("deck %s", name); }',
+      ),
+      invalid(
+        "a_renamed_destructured_parameter",
+        'function run({ logger: out }) { out.info("deck %s", name); }',
+      ),
+      invalid(
+        "a_renamed_destructured_parameter_with_default",
+        'const run = ({ logger: out = fallback }: Tools = {}) => out.info("deck %s", name);',
+      ),
+      invalid(
+        "a_destructured_parameter_typed_inline",
+        'function run({ out }: { out: Logger }) { out.info("deck %s", name); }',
+      ),
+      invalid(
+        "a_parameter_that_defaults_to_a_logger",
+        'function run(out = logger) { out.info("deck %s", name); }',
+      ),
+      invalid(
+        "an_optional_logger_type",
+        'function run(out?: Logger) { out?.info("deck %s", name); }',
+      ),
+      invalid(
+        "a_union_type",
+        'let out: Logger | undefined; out?.info("deck %s", name);',
+      ),
+      invalid(
+        "an_intersection_type",
+        'function run(out: Logger & Extra) { out.info("deck %s", name); }',
+      ),
+      invalid(
+        "a_renamed_logger_type",
+        'import type { Logger as Out } from "pino"; function run(out: Out) { out.info("deck %s", name); }',
+      ),
+      invalid(
+        "a_typed_class_field",
+        'class Deck { out: Logger; run() { this.out.info("deck %s", name); } }',
+      ),
+      invalid(
+        "a_typed_private_field",
+        'class Deck { #out: Logger | undefined; run() { this.#out?.info("deck %s", name); } }',
+      ),
+      invalid(
+        "an_initialised_class_field",
+        'class Deck { out = logger.child({ a }); run() { this.out.info("deck %s", name); } }',
+      ),
+      invalid(
+        "a_parameter_property",
+        'class Deck { constructor(private out: Logger) {} run() { this.out.info("deck %s", name); } }',
+      ),
+      invalid("a_logger_getter_function", 'getLogger().info("deck %s", name);'),
+      invalid(
+        "a_logger_getter_variable",
+        'const out = getLogger("deck"); out.info("deck %s", name);',
+      ),
+      invalid(
+        "an_awaited_logger_getter",
+        '(await getLogger()).info("deck %s", name);',
+      ),
+      invalid(
+        "a_logger_getter_method",
+        'tools.getLogger().info("deck %s", name);',
+      ),
+      invalid("an_upper_case_logger", 'LOGGER.info("deck %s", name);'),
+      invalid(
+        "a_suffixed_upper_case_logger",
+        'APP_LOGGER.info("deck %s", name);',
+      ),
       invalid("a_string_placeholder", 'logger.info("deck %s", name);'),
       invalid("a_json_placeholder", 'logger.info("%j", { authorization });'),
       invalid("an_argument_without_placeholder", 'logger.info("deck", name);'),

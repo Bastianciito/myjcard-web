@@ -1,153 +1,49 @@
-const LEVEL_METHODS = new Set([
-  "trace",
-  "debug",
-  "info",
-  "warn",
-  "error",
-  "fatal",
-  "silent",
-]);
-const LOGGER_NAME = /^_*log$|^_*logger$|[a-z\d_]Log(?:ger)?$|_log(?:ger)?$/;
-const LOGGER_TYPES = new Set(["Logger", "BaseLogger"]);
-const LOGGER_FACTORIES = new Set(["createLogger", "pino"]);
-const TRANSPARENT_NODES = new Set([
-  "ChainExpression",
-  "TSAsExpression",
-  "TSNonNullExpression",
-  "TSSatisfiesExpression",
-  "TSTypeAssertion",
-]);
+import {
+  argumentsAfterThis,
+  boundArguments,
+  propertyName,
+  unwrap,
+  variableOf,
+} from "./logger-recognition.mjs";
+
 const OBJECT_NODES = new Set([
   "ArrayExpression",
   "NewExpression",
   "ObjectExpression",
 ]);
+const UNKNOWN_ARGUMENTS = [{ type: "SpreadElement" }];
 
-function unwrap(node) {
-  return TRANSPARENT_NODES.has(node.type) ? unwrap(node.expression) : node;
-}
-
-function propertyName(member) {
-  const { computed, property } = member;
-  if (!computed) {
-    return property.name;
+function appliedArguments([target, list]) {
+  if (target?.type === "SpreadElement") {
+    return UNKNOWN_ARGUMENTS;
   }
-  return property.type === "Literal" ? String(property.value) : undefined;
-}
-
-function variableOf(identifier, sourceCode) {
-  let scope = sourceCode.getScope(identifier);
-  while (scope !== null) {
-    const variable = scope.set.get(identifier.name);
-    if (variable !== undefined) {
-      return variable;
-    }
-    scope = scope.upper;
+  if (list === undefined) {
+    return [];
   }
-  return undefined;
+  const node = list.type === "SpreadElement" ? list : unwrap(list);
+  return node.type === "ArrayExpression"
+    ? node.elements.filter((element) => element !== null)
+    : UNKNOWN_ARGUMENTS;
 }
 
-function hasLoggerType(identifier) {
-  const typeName = identifier.typeAnnotation?.typeAnnotation?.typeName;
-  const name = typeName?.type === "TSQualifiedName" ? typeName.right : typeName;
-  return LOGGER_TYPES.has(name?.name);
-}
+const INDIRECT_ARGUMENTS = new Map([
+  ["apply", appliedArguments],
+  ["bind", argumentsAfterThis],
+  ["call", argumentsAfterThis],
+]);
 
-function destructuredName(pattern, name) {
-  const property = pattern.properties.find(({ value }) => {
-    const target = value?.type === "AssignmentPattern" ? value.left : value;
-    return target?.name === name;
-  });
-  return property?.key?.name;
-}
-
-function importedName(specifier) {
-  if (specifier.type === "ImportSpecifier") {
-    return specifier.imported.name;
+function loggedArguments(node, sourceCode) {
+  const context = { sourceCode, visited: new Set() };
+  const callee = unwrap(node.callee);
+  const direct = boundArguments(callee, context);
+  if (direct !== undefined) {
+    return [...direct, ...node.arguments];
   }
-  const isDefaultPino =
-    specifier.type === "ImportDefaultSpecifier" &&
-    specifier.parent.source.value === "pino";
-  return isDefaultPino ? "pino" : undefined;
-}
-
-function originalName(definition) {
-  if (definition.type === "ImportBinding") {
-    return importedName(definition.node);
-  }
-  const pattern = definition.node.id;
-  return pattern?.type === "ObjectPattern"
-    ? destructuredName(pattern, definition.name.name)
-    : undefined;
-}
-
-function assignedValues(variable) {
-  return variable.references
-    .filter(({ identifier, writeExpr }) => {
-      const { id, left } = identifier.parent;
-      return writeExpr && (id === identifier || left === identifier);
-    })
-    .map(({ writeExpr }) => writeExpr);
-}
-
-function isLoggerVariable(variable, context) {
-  if (context.visited.has(variable)) {
-    return false;
-  }
-  const next = { ...context, visited: new Set([...context.visited, variable]) };
-  return (
-    variable.defs.some(
-      (definition) =>
-        hasLoggerType(definition.name) ||
-        LOGGER_NAME.test(originalName(definition) ?? ""),
-    ) || assignedValues(variable).some((value) => isLogger(value, next))
-  );
-}
-
-function isFactory(callee, { sourceCode }) {
-  const node = unwrap(callee);
-  if (node.type === "MemberExpression") {
-    return LOGGER_FACTORIES.has(propertyName(node));
-  }
-  if (node.type !== "Identifier") {
-    return false;
-  }
-  const definitions = variableOf(node, sourceCode)?.defs ?? [];
-  return [node.name, ...definitions.map(originalName)].some((name) =>
-    LOGGER_FACTORIES.has(name),
-  );
-}
-
-function isLoggerCall(callee, context) {
-  const node = unwrap(callee);
-  const isChild =
-    node.type === "MemberExpression" && propertyName(node) === "child";
-  return isChild ? isLogger(node.object, context) : isFactory(node, context);
-}
-
-function isLogger(expression, context) {
-  const node = unwrap(expression);
-  switch (node.type) {
-    case "Identifier": {
-      const variable = variableOf(node, context.sourceCode);
-      return (
-        LOGGER_NAME.test(node.name) ||
-        (variable !== undefined && isLoggerVariable(variable, context))
-      );
-    }
-    case "MemberExpression":
-      return LOGGER_NAME.test(propertyName(node) ?? "");
-    case "CallExpression":
-      return isLoggerCall(node.callee, context);
-    case "ConditionalExpression":
-      return [node.consequent, node.alternate].some((branch) =>
-        isLogger(branch, context),
-      );
-    case "LogicalExpression":
-      return [node.left, node.right].some((side) => isLogger(side, context));
-    default:
-      return false;
-  }
+  const indirect =
+    callee.type === "MemberExpression" &&
+    INDIRECT_ARGUMENTS.get(propertyName(callee));
+  const bound = indirect && boundArguments(callee.object, context);
+  return bound ? [...bound, ...indirect(node.arguments)] : [];
 }
 
 function isStaticString(argument) {
@@ -193,11 +89,6 @@ function interpolates(callArguments, sourceCode) {
   );
 }
 
-function isLevelMethod(member) {
-  const name = propertyName(member);
-  return name === undefined || LEVEL_METHODS.has(name);
-}
-
 const noLoggerInterpolation = {
   meta: {
     type: "problem",
@@ -214,13 +105,7 @@ const noLoggerInterpolation = {
   create({ report, sourceCode }) {
     return {
       CallExpression(node) {
-        const callee = unwrap(node.callee);
-        if (
-          callee.type === "MemberExpression" &&
-          isLevelMethod(callee) &&
-          isLogger(callee.object, { sourceCode, visited: new Set() }) &&
-          interpolates(node.arguments, sourceCode)
-        ) {
+        if (interpolates(loggedArguments(node, sourceCode), sourceCode)) {
           report({ node, messageId: "interpolation" });
         }
       },
