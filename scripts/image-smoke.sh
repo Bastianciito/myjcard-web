@@ -90,6 +90,12 @@ has_csp_nonce() {
 }
 
 run_hardened "$name" --env LOG_LEVEL=info
+
+docker export "$name" | tar -tf - >"$work/files.txt" || fail "the image file list could not be read"
+grep -Eq '(^|/)app/server\.js$' "$work/files.txt" || fail "the image file list is incomplete"
+system_tools="$(grep -E '(^|/)s?bin/(apt|apt-[^/]*|dpkg|dpkg-[^/]*|su)$' "$work/files.txt" || true)"
+[[ -z "$system_tools" ]] || fail "system tools are present in the runtime image: ${system_tools//$'\n'/ }"
+docker exec "$name" test -s /var/lib/dpkg/status || fail "the package database that image scanners read is missing"
 base="http://127.0.0.1:$(docker port "$name" 3000/tcp | head -n 1 | sed 's/.*://')"
 
 ready=false

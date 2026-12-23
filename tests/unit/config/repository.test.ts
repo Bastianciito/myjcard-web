@@ -222,6 +222,31 @@ describe("AC10 image of §16.10", () => {
     expect(runtime).toContain("PORT=3000");
   });
 
+  it("wp007_runtime_removes_apt_dpkg_and_su_but_keeps_the_package_database", () => {
+    const runtime = stages.at(-1) ?? "";
+    const removals = (runtime.match(/^RUN rm -rf (?:.*\\\n)*.*$/m) ?? [""])[0]
+      .replaceAll("\\\n", " ")
+      .split(/\s+/);
+    for (const path of [
+      "/usr/bin/apt",
+      "/usr/bin/apt-*",
+      "/usr/bin/dpkg",
+      "/usr/bin/dpkg-*",
+      "/usr/sbin/dpkg-*",
+      "/usr/bin/su",
+    ]) {
+      expect(removals).toContain(path);
+    }
+    expect(runtime).not.toContain("/var/lib/dpkg");
+  });
+
+  it("wp007_image_check_proves_the_tools_are_gone", () => {
+    const smoke = repoFile("scripts/image-smoke.sh");
+    expect(smoke).toContain("docker export");
+    expect(smoke).toContain("(apt|apt-[^/]*|dpkg|dpkg-[^/]*|su)$");
+    expect(smoke).toContain("test -s /var/lib/dpkg/status");
+  });
+
   it("ac10_build_context_is_an_allowlist", () => {
     const lines = repoFile(".dockerignore").split("\n").filter(Boolean);
     expect(lines[0]).toBe("*");
