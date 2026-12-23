@@ -37,7 +37,9 @@ describe("AC8 instrumentation.ts", () => {
   it("ac8_registers_vercel_otel_when_the_sdk_is_enabled", async () => {
     vi.stubEnv("OTEL_SDK_DISABLED", "false");
     await register();
-    expect(registerOTel).toHaveBeenCalledWith({ serviceName: "myjcard-web" });
+    expect(registerOTel).toHaveBeenCalledWith(
+      expect.objectContaining({ serviceName: "myjcard-web" }),
+    );
   });
 
   it("ac8_registers_vercel_otel_when_the_variable_is_unset", async () => {

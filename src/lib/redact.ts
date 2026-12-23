@@ -1,46 +1,55 @@
+import { SERVICE_NAME } from "@/lib/service";
+
 export const REDACTED = "[REDACTED]";
 export const TRUNCATED = "[TRUNCATED]";
 export const CIRCULAR = "[Circular]";
 export const UNREADABLE = "[Unreadable]";
 export const MAX_REDACTION_DEPTH = 8;
+export const REDACTION_FAILED_EVENT = "log.redaction_failed";
 
-const SENSITIVE_KEYS = new Set(["pat", "auth", "sid", "fields", "note_fields"]);
+export const SENSITIVE_KEYS: ReadonlySet<string> = new Set([
+  "pat",
+  "auth",
+  "sid",
+  "fields",
+  "notefields",
+]);
 
-const SENSITIVE_KEY_PARTS = [
+export const SENSITIVE_KEY_PARTS: readonly string[] = Object.freeze([
   "authorization",
   "cookie",
   "password",
   "passwd",
+  "pwd",
   "passphrase",
   "secret",
   "token",
-  "session",
-  "api_key",
   "apikey",
+  "accesskey",
+  "authkey",
+  "xauth",
+  "session",
   "credential",
-  "private_key",
   "privatekey",
   "csrf",
   "bearer",
   "jwt",
-];
+  "inputvalue",
+]);
 
 type Fields = Record<string, unknown>;
 
 type Walk = { depth: number; ancestors: WeakSet<object> };
 
-function normalisedKey(key: string): string {
-  return key
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .toLowerCase()
-    .replaceAll("-", "_");
+function compactKey(key: string): string {
+  return key.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
 
 export function isSensitiveKey(key: string): boolean {
-  const normalised = normalisedKey(key);
+  const compact = compactKey(key);
   return (
-    SENSITIVE_KEYS.has(normalised) ||
-    SENSITIVE_KEY_PARTS.some((part) => normalised.includes(part))
+    SENSITIVE_KEYS.has(compact) ||
+    SENSITIVE_KEY_PARTS.some((part) => compact.includes(part))
   );
 }
 
@@ -58,15 +67,30 @@ function hasToJson(value: object): value is { toJSON: () => unknown } {
   );
 }
 
+function errorType(error: Error): unknown {
+  const constructor = read(() => error.constructor);
+  return typeof constructor === "function"
+    ? read(() => constructor.name)
+    : read(() => error.name);
+}
+
 function errorFields(error: Error): [string, unknown][] {
-  const fields: [string, unknown][] = [
-    ["type", read(() => error.name)],
+  const cause: [string, unknown][] =
+    read(() => "cause" in error) === true
+      ? [["cause", read(() => error.cause)]]
+      : [];
+  const aggregated = read(() => (error as { errors?: unknown }).errors);
+  const aggregateErrors: [string, unknown][] =
+    read(() => Array.isArray(aggregated)) === true
+      ? [["aggregateErrors", aggregated]]
+      : [];
+  return [
     ["message", read(() => error.message)],
     ["stack", read(() => error.stack)],
+    ...cause,
+    ...aggregateErrors,
+    ["type", errorType(error)],
   ];
-  return "cause" in error
-    ? [...fields, ["cause", read(() => error.cause)]]
-    : fields;
 }
 
 function entries(value: object): [string, unknown][] {
@@ -74,16 +98,33 @@ function entries(value: object): [string, unknown][] {
     key,
     read(() => (value as Fields)[key]),
   ]);
-  return value instanceof Error ? [...errorFields(value), ...own] : own;
+  return value instanceof Error ? [...own, ...errorFields(value)] : own;
 }
 
-function redactObject(value: object, walk: Walk): Fields {
+function redactObject(value: object, next: Walk): Fields {
   const result: Fields = Object.create(null) as Fields;
-  const next = { depth: walk.depth + 1, ancestors: walk.ancestors };
   for (const [key, field] of entries(value)) {
     result[key] = isSensitiveKey(key) ? REDACTED : redactValue(field, next);
   }
   return result;
+}
+
+function redactReference(value: object, walk: Walk): unknown {
+  const next = { depth: walk.depth + 1, ancestors: walk.ancestors };
+  if (!(value instanceof Error) && hasToJson(value)) {
+    return redactValue(
+      read(() => value.toJSON()),
+      next,
+    );
+  }
+  walk.ancestors.add(value);
+  try {
+    return Array.isArray(value)
+      ? value.map((item: unknown) => redactValue(item, next))
+      : redactObject(value, next);
+  } finally {
+    walk.ancestors.delete(value);
+  }
 }
 
 function redactValue(value: unknown, walk: Walk): unknown {
@@ -96,28 +137,7 @@ function redactValue(value: unknown, walk: Walk): unknown {
   if (walk.depth >= MAX_REDACTION_DEPTH) {
     return TRUNCATED;
   }
-  if (!(value instanceof Error) && hasToJson(value)) {
-    return redactValue(
-      read(() => value.toJSON()),
-      {
-        depth: walk.depth + 1,
-        ancestors: walk.ancestors,
-      },
-    );
-  }
-  walk.ancestors.add(value);
-  try {
-    return Array.isArray(value)
-      ? value.map((item: unknown) =>
-          redactValue(item, {
-            depth: walk.depth + 1,
-            ancestors: walk.ancestors,
-          }),
-        )
-      : redactObject(value, walk);
-  } finally {
-    walk.ancestors.delete(value);
-  }
+  return read(() => redactReference(value, walk));
 }
 
 export function redactFields(fields: object): Fields {
@@ -129,10 +149,19 @@ export function redactFields(fields: object): Fields {
     : { value: redacted };
 }
 
+function redactionFailedLine(): Fields {
+  return {
+    ts: new Date().toISOString(),
+    level: "error",
+    service: SERVICE_NAME,
+    event: REDACTION_FAILED_EVENT,
+  };
+}
+
 export function redactLine(line: string): string {
   try {
     return `${JSON.stringify(redactFields(JSON.parse(line) as object))}\n`;
   } catch {
-    return `${JSON.stringify({ event: "log.redaction_failed" })}\n`;
+    return `${JSON.stringify(redactionFailedLine())}\n`;
   }
 }

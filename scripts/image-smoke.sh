@@ -4,31 +4,69 @@ set -euo pipefail
 image="${1:?usage: scripts/image-smoke.sh IMAGE}"
 name="myjcard-web-smoke-$$"
 invalid_name="myjcard-web-smoke-invalid-$$"
+receiver_name="myjcard-web-smoke-otlp-$$"
+traced_name="myjcard-web-smoke-traced-$$"
 work="$(mktemp -d)"
 
 cleanup() {
-  docker rm --force --volumes "$name" "$invalid_name" >/dev/null 2>&1 || true
+  docker rm --force --volumes "$name" "$invalid_name" "$traced_name" "$receiver_name" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
 
 fail() {
   printf 'image smoke test failed: %s\n' "$1" >&2
-  for container in "$name" "$invalid_name"; do
+  for container in "$name" "$invalid_name" "$traced_name" "$receiver_name"; do
     docker logs "$container" >&2 2>/dev/null || true
   done
   exit 1
 }
 
+hardening=(--read-only --cap-drop ALL --security-opt "no-new-privileges:true")
+
 run_hardened() {
   local container="$1"
   shift
-  docker run --detach --name "$container" \
-    --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  docker run --detach --name "$container" "${hardening[@]}" \
     --publish 127.0.0.1::3000 \
     --env MYJCARD_ENV=ci \
     --env OTEL_SDK_DISABLED=true \
     "$@" "$image" >/dev/null
+}
+
+run_otlp_receiver() {
+  docker run --detach --name "$receiver_name" "${hardening[@]}" \
+    --publish 127.0.0.1::3000 "$image" node --eval '
+      require("node:http").createServer((request, response) => {
+        const chunks = [];
+        request.on("data", (chunk) => chunks.push(chunk)).on("end", () => {
+          const text = Buffer.concat(chunks).toString("latin1");
+          console.log(request.url, text.replace(/[^\x20-\x7e]+/g, " "));
+          response.end();
+        });
+      }).listen(4318, "127.0.0.1", () => console.log("receiver ready"));
+    ' >/dev/null
+}
+
+run_traced() {
+  docker run --detach --name "$traced_name" "${hardening[@]}" \
+    --network "container:$receiver_name" \
+    --env MYJCARD_ENV=ci \
+    --env OTEL_SDK_DISABLED=false \
+    --env OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 \
+    --env OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf \
+    "$image" >/dev/null
+}
+
+wait_for_log() {
+  local container="$1" pattern="$2"
+  for _ in $(seq 1 60); do
+    if logs_match "$container" "$pattern"; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  return 1
 }
 
 nonce_of() {
@@ -144,5 +182,20 @@ done
 [[ "$rejected" == true ]] || fail "invalid LOG_LEVEL was not reported"
 [[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "${base}/")" == 500 ]] ||
   fail "server with an invalid LOG_LEVEL did not refuse requests"
+
+run_otlp_receiver
+wait_for_log "$receiver_name" 'receiver ready' || fail "OTLP receiver did not start"
+run_traced
+wait_for_log "$traced_name" 'Ready in' || fail "traced server did not log readiness within 30 s"
+base="http://127.0.0.1:$(docker port "$receiver_name" 3000/tcp | head -n 1 | sed 's/.*://')"
+for path in '/?q=QUERY_LEAK' '/missing?q=QUERY_LEAK' '/api/v1/notes?q=QUERY_LEAK' '/_next/image?url=%2FQUERY_LEAK' '/?_rsc=QUERY_LEAK'; do
+  fetch "$path" /dev/null /dev/null --header 'referer: https://localhost/?q=QUERY_LEAK' >/dev/null
+  fetch "$path" /dev/null /dev/null --header 'rsc: 1' >/dev/null
+done
+fetch /last-traced-request /dev/null /dev/null >/dev/null
+wait_for_log "$receiver_name" '^/v1/traces .*http\.target.*/last-traced-request' ||
+  fail "no span reached the OTLP receiver with OTEL_SDK_DISABLED=false"
+logs_match "$receiver_name" 'http\.target.*/missing' || fail "earlier requests were not traced"
+! logs_match "$receiver_name" 'QUERY_LEAK' || fail "an exported span carries a query string"
 
 printf 'image smoke test passed: %s\n' "$image"

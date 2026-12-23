@@ -42,6 +42,8 @@ There are no `NEXT_PUBLIC_*` variables: the browser always calls the relative `/
 
 `LOG_LEVEL` and `OTEL_SDK_DISABLED` ignore case and surrounding spaces; an empty value counts as unset. An invalid `LOG_LEVEL` stops the server from serving pages at start-up.
 
+Any `OTEL_SDK_DISABLED` value other than `true` leaves tracing on. Spans go to `OTEL_EXPORTER_OTLP_ENDPOINT` over HTTP/protobuf, and every string in a span is cut at its first `?`, so no query string is exported.
+
 ## Recipes
 
 | Recipe             | Does                                                                                           |

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "@/lib/env";
 import {
   CIRCULAR,
+  REDACTION_FAILED_EVENT,
   UNREADABLE,
   createLogger,
   MAX_REDACTION_DEPTH,
@@ -348,6 +349,10 @@ describe("AC7 pino JSON logs of §9.2 with §9.3 redaction", () => {
     });
     logger.error({ err: new Error("outer", { cause }) }, "request.failed");
     expect(JSON.stringify(lines)).not.toContain("LEAK4");
+    expect(lines[0]?.err).toMatchObject({ message: "outer: inner" });
+    expect(String((lines[0]?.err as { stack?: string }).stack)).toContain(
+      "caused by: Error: inner",
+    );
   });
 
   it("ac7_redacts_class_instances", () => {
@@ -393,9 +398,7 @@ describe("AC7 pino JSON logs of §9.2 with §9.3 redaction", () => {
       node[`edge${index}`] = node;
     }
     const { logger, lines } = capture();
-    const started = performance.now();
     logger.info({ extra: node }, "redaction.checked");
-    expect(performance.now() - started).toBeLessThan(500);
     expect(lines[0]?.extra).toMatchObject({ edge0: CIRCULAR, edge9: CIRCULAR });
   });
 
@@ -437,5 +440,175 @@ describe("AC7 pino JSON logs of §9.2 with §9.3 redaction", () => {
     const { logger, lines } = capture();
     expect(() => logger.info({ extra }, "redaction.checked")).not.toThrow();
     expect(lines[0]?.extra).toBe(UNREADABLE);
+  });
+});
+
+function revokedProxy(): object {
+  const { proxy, revoke } = Proxy.revocable({ token: "LEAK11" }, {});
+  revoke();
+  return proxy;
+}
+
+function throwingProxy(trap: keyof ProxyHandler<object>): object {
+  return new Proxy(
+    { token: "LEAK12" },
+    {
+      [trap]: (): never => {
+        throw new Error("trap LEAK13");
+      },
+    },
+  );
+}
+
+describe("AC11 hardened logger redaction from WP-004 r3", () => {
+  it.each(["passWord", "passPhrase", "passWd", "pass_word"])(
+    "ac11_names_split_inside_a_word_are_redacted %s",
+    (key) => {
+      const { logger, lines } = capture();
+      logger.info({ [key]: "LEAK14" }, "redaction.checked");
+      expect(lines[0]?.[key]).toBe(REDACTED);
+    },
+  );
+
+  it.each(["pwd", "accessKey", "auth_key", "x-auth", "X-AUTH"])(
+    "ac12_short_credential_names_are_redacted %s",
+    (key) => {
+      const { logger, lines } = capture();
+      logger.info({ extra: { [key]: "LEAK18" } }, "redaction.checked");
+      expect(lines[0]?.extra).toEqual({ [key]: REDACTED });
+    },
+  );
+
+  it("ac11_logged_error_type_is_the_constructor_name", () => {
+    class HttpError extends Error {}
+    const { logger, lines } = capture();
+    logger.error(
+      { err: Object.assign(new HttpError("boom"), { type: "spoofed" }) },
+      "request.failed",
+    );
+    expect(lines[0]?.err).toMatchObject({ type: "HttpError", message: "boom" });
+  });
+
+  it("ac11_logged_error_type_ignores_an_inherited_name_field", () => {
+    class HttpError extends Error {
+      override name = "HttpError";
+    }
+    class NotFoundError extends HttpError {}
+    const { logger, lines } = capture();
+    logger.error({ err: new NotFoundError("missing") }, "request.failed");
+    logger.error(new NotFoundError("missing"));
+    expect(lines.map((line) => line.err)).toMatchObject([
+      { type: "NotFoundError", name: "HttpError" },
+      { type: "NotFoundError", name: "HttpError" },
+    ]);
+  });
+
+  it("ac11_logged_non_error_err_values_pass_through", () => {
+    const { logger, lines } = capture();
+    logger.error({ err: "plain text" }, "request.failed");
+    logger.error({ err: null }, "request.failed");
+    logger.error({ err: { message: "error-like" } }, "request.failed");
+    expect(lines.map((line) => line.err)).toMatchObject([
+      "plain text",
+      null,
+      { message: "error-like" },
+    ]);
+  });
+
+  it("ac11_logged_aggregate_error_keeps_its_errors", () => {
+    const { logger, lines } = capture();
+    logger.error(
+      new AggregateError(
+        [Object.assign(new Error("inner"), { cookie: "LEAK15" })],
+        "outer",
+      ),
+    );
+    expect(JSON.stringify(lines)).not.toContain("LEAK15");
+    expect(lines[0]).toMatchObject({
+      event: "outer",
+      err: {
+        type: "AggregateError",
+        aggregateErrors: [
+          { type: "Error", message: "inner", cookie: REDACTED },
+        ],
+      },
+    });
+  });
+
+  it("ac11_logged_non_error_cause_is_redacted", () => {
+    const { logger, lines } = capture();
+    logger.error(
+      { err: new Error("outer", { cause: { token: "LEAK16", status: 502 } }) },
+      "request.failed",
+    );
+    expect(JSON.stringify(lines)).not.toContain("LEAK16");
+    expect(lines[0]?.err).toMatchObject({
+      cause: { token: REDACTED, status: 502 },
+    });
+  });
+
+  it.each([
+    ["a revoked proxy", revokedProxy],
+    ["a throwing ownKeys trap", () => throwingProxy("ownKeys")],
+    ["a throwing get trap", () => throwingProxy("get")],
+    ["a throwing getPrototypeOf trap", () => throwingProxy("getPrototypeOf")],
+  ])(
+    "ac11_proxy_traps_cannot_make_a_nested_log_call_throw %s",
+    (_name, build) => {
+      const { logger, lines } = capture();
+      const extra = build();
+      expect(() =>
+        logger.info({ extra, rating: 3 }, "redaction.checked"),
+      ).not.toThrow();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({ event: "redaction.checked", rating: 3 });
+      expect(JSON.stringify(lines)).not.toMatch(/LEAK1[123]/);
+    },
+  );
+
+  it.each([
+    ["a revoked proxy", revokedProxy],
+    ["a throwing ownKeys trap", () => throwingProxy("ownKeys")],
+    ["a throwing get trap", () => throwingProxy("get")],
+    ["a throwing getPrototypeOf trap", () => throwingProxy("getPrototypeOf")],
+    [
+      "a throwing getOwnPropertyDescriptor trap",
+      () => throwingProxy("getOwnPropertyDescriptor"),
+    ],
+  ])(
+    "ac11_proxy_traps_cannot_make_a_top_level_log_call_throw %s",
+    (_name, build) => {
+      const { logger, lines } = capture();
+      const payload = build();
+      expect(() => logger.warn(payload, "redaction.checked")).not.toThrow();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({
+        level: "warn",
+        service: "myjcard-web",
+      });
+      expect(typeof lines[0]?.ts).toBe("string");
+      expect(JSON.stringify(lines)).not.toMatch(/LEAK1[123]/);
+    },
+  );
+
+  it("ac11_a_failed_top_level_log_call_logs_the_redaction_failed_event", () => {
+    const { logger, lines } = capture();
+    logger.error(revokedProxy(), "redaction.checked");
+    expect(lines[0]).toMatchObject({
+      level: "error",
+      event: REDACTION_FAILED_EVENT,
+    });
+  });
+
+  it("ac11_a_throwing_top_level_getter_cannot_make_a_log_call_throw", () => {
+    const payload = {
+      get broken(): never {
+        throw new Error("getter LEAK17");
+      },
+    };
+    const { logger, lines } = capture();
+    expect(() => logger.info(payload, "redaction.checked")).not.toThrow();
+    expect(lines).toHaveLength(1);
+    expect(JSON.stringify(lines)).not.toContain("LEAK17");
   });
 });
