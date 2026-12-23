@@ -61,8 +61,16 @@ describe("AC2 pnpm project of §16.2–§16.5", () => {
   });
 
   it("ac2_node_24_is_pinned_in_nvmrc_and_engines", () => {
-    expect(repoFile(".nvmrc")).toBe("24\n");
+    expect(repoFile(".nvmrc")).toMatch(/^24\.\d+\.\d+\n$/);
     expect(packageJson.engines).toEqual({ node: "24.x" });
+  });
+
+  it("wp007_nvmrc_pins_the_node_version_of_every_image_stage", () => {
+    const versions = [
+      ...repoFile("Dockerfile").matchAll(/^FROM node:([\d.]+)-/gm),
+    ].map((match) => match[1]);
+    expect(versions).toHaveLength(2);
+    expect(new Set(versions)).toEqual(new Set([repoFile(".nvmrc").trim()]));
   });
 
   it("ac2_pnpm_workspace_is_exactly_section_16_4_without_comments", () => {
