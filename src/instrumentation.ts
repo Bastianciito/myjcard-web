@@ -8,8 +8,13 @@ export async function register(): Promise<void> {
   if (!otelEnabled(process.env)) {
     return;
   }
+  delete process.env.OTEL_SDK_DISABLED;
   const { registerOTel } = await import("@vercel/otel");
-  registerOTel({ serviceName: SERVICE_NAME });
+  const { queryRemovingSpanProcessor } = await import("@/lib/telemetry");
+  registerOTel({
+    serviceName: SERVICE_NAME,
+    spanProcessors: [queryRemovingSpanProcessor, "auto"],
+  });
 }
 
 function errorDetails(error: unknown): Record<string, string> {
