@@ -57,7 +57,7 @@ Any `OTEL_SDK_DISABLED` value other than `true` leaves tracing on. Spans go to `
 
 The local eslint rule `local/no-logger-interpolation` bans printf-style arguments in logger calls, because redaction works by field name: write `logger.info("deck.opened")` or `logger.info({ extra: { count } }, "deck.opened")`, never `logger.info("deck %s", name)`.
 
-The image runs with a read-only root filesystem and no `tmpfs`: image optimisation is off (media comes from `/api/v1/media`), `sharp` is left out of the standalone output and the proxy answers `/_next/image` with 404. The runtime image has no `npm`, `apt`, `dpkg` or `su`; the package database in `/var/lib/dpkg` stays because image scanners read it. The Docker image installs pnpm only after checking the tarball against the `sha512` in `packageManager`.
+The image runs with a read-only root filesystem and no `tmpfs`: image optimisation is off (media comes from `/api/v1/media`), `sharp` is left out of the standalone output and the proxy answers `/_next/image` with 404. The runtime image has no `npm`, `apt`, `dpkg` or `su` and no setuid or setgid bit; the package database in `/var/lib/dpkg` stays because image scanners read it. The Docker image installs pnpm only after checking the tarball against the `sha512` in `packageManager`.
 
 ## Contributing
 

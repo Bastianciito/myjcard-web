@@ -91,10 +91,16 @@ has_csp_nonce() {
 
 run_hardened "$name" --env LOG_LEVEL=info
 
-docker export "$name" | tar -tf - >"$work/files.txt" || fail "the image file list could not be read"
+docker export --output "$work/rootfs.tar" "$name" || fail "the image filesystem could not be exported"
+tar -tf "$work/rootfs.tar" >"$work/files.txt" || fail "the image file list could not be read"
 grep -Eq '(^|/)app/server\.js$' "$work/files.txt" || fail "the image file list is incomplete"
 system_tools="$(grep -E '(^|/)s?bin/(apt|apt-[^/]*|dpkg|dpkg-[^/]*|su)$' "$work/files.txt" || true)"
 [[ -z "$system_tools" ]] || fail "system tools are present in the runtime image: ${system_tools//$'\n'/ }"
+tar -tvf "$work/rootfs.tar" >"$work/modes.txt" || fail "the image file modes could not be read"
+rm "$work/rootfs.tar"
+[[ "$(wc -l <"$work/modes.txt")" -eq "$(wc -l <"$work/files.txt")" ]] || fail "the image file modes are incomplete"
+special_modes="$(grep -E '^(.{3}|.{6})[sS]' "$work/modes.txt" || true)"
+[[ -z "$special_modes" ]] || fail "setuid or setgid bits are set in the runtime image:"$'\n'"$special_modes"
 docker exec "$name" test -s /var/lib/dpkg/status || fail "the package database that image scanners read is missing"
 base="http://127.0.0.1:$(docker port "$name" 3000/tcp | head -n 1 | sed 's/.*://')"
 
