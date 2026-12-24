@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --coverage",
     "test:e2e": "playwright test",
-    "gen:api": "openapi-typescript openapi/openapi.json -o src/lib/api/schema.d.ts"
+    "gen:api": "node scripts/generate-api-types.mjs"
   },
   "dependencies": {
     "@opentelemetry/api": "1.9.1",
@@ -31,6 +31,7 @@
     "@tailwindcss/postcss": "4.3.5",
     "@vercel/otel": "2.3.0",
     "next": "16.5.1",
+    "openapi-fetch": "0.17.0",
     "pino": "10.4.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

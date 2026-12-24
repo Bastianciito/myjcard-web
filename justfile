@@ -19,7 +19,7 @@ dev: (_require "pnpm")
 build: (_require "pnpm")
     pnpm build
 
-check: lockfiles install lint format typecheck test precommit
+check: lockfiles install lint format typecheck api-types test precommit
 
 lockfiles: (_require "node")
     node scripts/check-lockfiles.mjs .
@@ -33,6 +33,9 @@ format: (_require "pnpm")
 
 typecheck: (_require "pnpm")
     pnpm typecheck
+
+api-types: (_require "pnpm")
+    pnpm gen:api --check
 
 test: (_require "pnpm")
     pnpm test

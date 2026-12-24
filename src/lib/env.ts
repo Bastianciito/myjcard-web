@@ -42,6 +42,10 @@ export function apiInternalUrl(env: Env): string {
   return url.origin;
 }
 
+export function hasApiInternalUrl(env: Env): boolean {
+  return setting(env, "MYJCARD_API_INTERNAL_URL") !== undefined;
+}
+
 export function deploymentEnv(env: Env): string {
   return setting(env, "MYJCARD_ENV") ?? "unknown";
 }

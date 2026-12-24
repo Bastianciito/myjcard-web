@@ -44,14 +44,35 @@ There are no `NEXT_PUBLIC_*` variables: the browser always calls the relative `/
 
 Any `OTEL_SDK_DISABLED` value other than `true` leaves tracing on. Spans go to `OTEL_EXPORTER_OTLP_ENDPOINT` over HTTP/protobuf, and every string in a span is cut at its first `?`, so no query string is exported.
 
+The server sends `traceparent` only to the origin in `MYJCARD_API_INTERNAL_URL`. Without that variable it sends it nowhere, and an invalid one stops the server at start-up while tracing is on.
+
+## API client
+
+`openapi/openapi.json` is an unchanged copy of the contract that `myjcard-api` commits, and `src/lib/api/schema.d.ts` holds the types generated from it. Never edit either by hand. To move to another version of the contract:
+
+1. Copy `openapi.json` from the chosen commit or release of `myjcard-api` over `openapi/openapi.json`, and name that commit or release in the commit message.
+2. Run `pnpm gen:api` and commit both files. `just check` fails while the types do not match the contract.
+
+`scripts/generate-api-types.mjs` writes those types with Node alone. It knows the parts of OpenAPI that a FastAPI application normally uses, and refuses any other with the place in the document, without writing anything. When the contract starts to use a new part, add it to `scripts/api-types` with a test.
+
+`apiClient()` from `@/lib/api/client` is the only way to call the API, in Server and Client Components:
+
+```ts
+const { data, error } = await apiClient().GET("/api/v1/healthz");
+```
+
+- Paths are those of the contract and already start with `/api/v1`. The server calls `MYJCARD_API_INTERNAL_URL` and forwards only the session cookie; the browser calls its own origin. Neither follows a redirect, and a call cannot change its origin.
+- An answer with an error status returns the problem in `error`. A call that cannot be built, a failed connection or a body that is not JSON throws an `ApiCallError`, which names the call and the status or error code but never quotes the response or a parameter, so no card content reaches a log or a span.
+- `parseAs: "stream"` is refused, because an error in the middle of a stream quotes the response.
+
 ## Recipes
 
-| Recipe             | Does                                                                                           |
-| ------------------ | ---------------------------------------------------------------------------------------------- |
-| `just check`       | Lockfile guard, frozen install, eslint, prettier, `tsc`, vitest with 70 % coverage, pre-commit |
-| `just build`       | `next build` with `output: "standalone"`                                                       |
-| `just image`       | Builds `myjcard-web:local`                                                                     |
-| `just image-check` | Builds the image and runs it read-only as `node`, checking the home page and its CSP nonce     |
+| Recipe             | Does                                                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `just check`       | Lockfile guard, frozen install, eslint, prettier, `tsc`, generated API types, vitest with 70 % coverage, pre-commit |
+| `just build`       | `next build` with `output: "standalone"`                                                                            |
+| `just image`       | Builds `myjcard-web:local`                                                                                          |
+| `just image-check` | Builds the image and runs it read-only as `node`, checking the home page and its CSP nonce                          |
 
 `just check` fails if `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or a Bun lockfile appears, and if any comment reaches the code or configuration. The shared `no-comments` hook of [`myjcard-ci`](https://github.com/Bastianciito/myjcard-ci) checks configuration, scripts and styles, and its `no-private-files` hook refuses agent guides and internal documents. For JavaScript and TypeScript, the local eslint rule `local/no-comments` accepts only a one-line `// eslint-disable-next-line <rule> -- <reason>` (never naming `local/no-comments`), `// @ts-expect-error <reason>` and the shebang. `just lint` also runs `eslint --config eslint.comments.config.mjs --no-inline-config .`, which runs only `local/no-comments` over the same files and ignores every inline ESLint directive, so no `eslint-disable` comment can switch the rule off.
 

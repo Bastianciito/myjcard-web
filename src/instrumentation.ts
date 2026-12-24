@@ -10,10 +10,12 @@ export async function register(): Promise<void> {
   }
   delete process.env.OTEL_SDK_DISABLED;
   const { registerOTel } = await import("@vercel/otel");
-  const { queryRemovingSpanProcessor } = await import("@/lib/telemetry");
+  const { propagateOnlyToApi, redactingSpanProcessor } =
+    await import("@/lib/telemetry");
   registerOTel({
     serviceName: SERVICE_NAME,
-    spanProcessors: [queryRemovingSpanProcessor, "auto"],
+    instrumentationConfig: { fetch: propagateOnlyToApi(process.env) },
+    spanProcessors: [redactingSpanProcessor, "auto"],
   });
 }
 

@@ -265,6 +265,17 @@ describe("AC12 directive comments cannot switch the gate off", () => {
     expect(globalIgnores(gateConfig)).toEqual(globalIgnores(projectConfig));
   });
 
+  it("wp010_the_generated_api_types_are_not_exempt", async () => {
+    const filePath = "src/lib/api/schema.d.ts";
+    expect(await gate.isPathIgnored(filePath)).toBe(false);
+    const [result] = await gate.lintText("/** note */\nexport type A = 1;\n", {
+      filePath,
+    });
+    expect(result?.messages.map(({ ruleId }) => ruleId)).toEqual([
+      "local/no-comments",
+    ]);
+  });
+
   it("ac12_gate_lints_every_file_the_project_lints", async () => {
     const project = new ESLint({ cwd });
     for (const filePath of [

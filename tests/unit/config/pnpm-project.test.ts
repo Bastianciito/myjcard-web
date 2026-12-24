@@ -166,8 +166,7 @@ describe("AC3 scripts of §16.6", () => {
       typecheck: "tsc --noEmit",
       test: "vitest run --coverage",
       "test:e2e": "playwright test",
-      "gen:api":
-        "openapi-typescript openapi/openapi.json -o src/lib/api/schema.d.ts",
+      "gen:api": "node scripts/generate-api-types.mjs",
     });
   });
 });

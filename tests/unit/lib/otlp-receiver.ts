@@ -11,6 +11,9 @@ export type OtlpValue = {
 export type OtlpAttribute = { key: string; value: OtlpValue };
 
 export type OtlpSpan = {
+  traceId: string;
+  spanId: string;
+  parentSpanId?: string;
   name: string;
   attributes: OtlpAttribute[];
   events?: { name: string; attributes: OtlpAttribute[] }[];
