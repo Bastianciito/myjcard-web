@@ -249,7 +249,7 @@ describe("AC10 image of §16.10", () => {
 describe("AC11 just check runs eslint, prettier, tsc and vitest", () => {
   it("ac11_check_chains_every_gate", () => {
     expect(recipe("check")).toBe(
-      "check: lockfiles install lint format typecheck test precommit",
+      "check: lockfiles install lint format typecheck api-types test precommit",
     );
   });
 
@@ -265,6 +265,7 @@ describe("AC11 just check runs eslint, prettier, tsc and vitest", () => {
     ],
     ["format", ["pnpm format"]],
     ["typecheck", ["pnpm typecheck"]],
+    ["api-types", ["pnpm gen:api --check"]],
     ["test", ["pnpm test"]],
     ["precommit", ["pre-commit run --all-files"]],
   ])("ac11_recipe_%s_runs %j", (name, commands) => {
