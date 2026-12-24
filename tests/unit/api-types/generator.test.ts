@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import prettier from "prettier";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
@@ -156,42 +155,49 @@ describe("WP-010 the generator covers what FastAPI writes", () => {
     expect(generateApiTypes(text)).toBe(generateApiTypes(text));
   });
 
-  it("wp010_long_types_are_written_as_prettier_writes_them", async () => {
-    const long = (length: number) => ({ const: "x".repeat(length) });
-    const object = {
-      type: "object",
-      properties: { "a-b": long(5), plain: long(70) },
-      additionalProperties: { anyOf: [long(30), long(31), long(32)] },
-    };
-    const variants = [1, 12, 19, 20, 21, 22, 23, 24, 40].flatMap((length) => {
-      const union = { anyOf: [long(length), long(length + 1), OTHER] };
-      return [
-        union,
-        { type: "array", items: union },
-        { anyOf: [{ type: "array", items: union }, { type: "null" }] },
-        { allOf: [union, OTHER, object, object] },
-        { allOf: [OTHER, OTHER, union] },
-        { anyOf: [object, { type: "null" }] },
-        { anyOf: [object, OTHER, { allOf: [OTHER, union] }] },
-        { type: "array", items: { anyOf: [object, { type: "null" }] } },
-        {
-          type: "object",
-          additionalProperties: { type: "array", items: union },
-        },
-      ];
-    });
-    const types = generateApiTypes(
-      contract(
-        {},
-        {
-          Other: object,
-          ...Object.fromEntries(
-            variants.map((schema, index) => [`V${index}`, schema]),
-          ),
-        },
-      ),
+  it("wp008_each_member_has_its_line_whatever_its_length", () => {
+    const long = { const: "x".repeat(90) };
+    const text = `"${long.const}"`;
+    const object = { type: "object", properties: { a: long } };
+    expect(
+      schemaText({
+        type: "object",
+        properties: { "a-b": { anyOf: [long, OTHER, { type: "null" }] } },
+        additionalProperties: { type: "array", items: object },
+      }),
+    ).toBe(
+      [
+        "{",
+        `      "a-b"?: ${text} | ${OTHER_TYPE} | null;`,
+        "    } & {",
+        "      [key: string]: {",
+        `        a?: ${text};`,
+        "      }[];",
+        "    }",
+      ].join("\n"),
     );
-    expect(await prettier.format(types, { parser: "typescript" })).toBe(types);
+  });
+
+  it.each([
+    [{ type: "array", items: { allOf: [OTHER, TEXT] } }, "(O & string)[]"],
+    [{ anyOf: [{ allOf: [OTHER, TEXT] }, TEXT] }, "(O & string) | string"],
+    [{ allOf: [{ anyOf: [OTHER, TEXT] }, OTHER] }, "(O | string) & O"],
+    [
+      {
+        type: "array",
+        items: {
+          type: "array",
+          items: { anyOf: [{ type: "array", items: TEXT }, OTHER] },
+        },
+      },
+      "(string[] | O)[][]",
+    ],
+    [
+      { anyOf: [{ anyOf: [TEXT, OTHER] }, { type: "null" }] },
+      "string | O | null",
+    ],
+  ])("wp008_nested_types_keep_their_groups %j", (schema, expected) => {
+    expect(schemaText(schema)).toBe(expected.replaceAll("O", OTHER_TYPE));
   });
 
   it("wp010_the_committed_types_hold_no_type_error", () => {

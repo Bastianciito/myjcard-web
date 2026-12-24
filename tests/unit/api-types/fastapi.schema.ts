@@ -404,8 +404,7 @@ export interface components {
     };
     "Note-Input": {
       content: components["schemas"]["Text"] | components["schemas"]["Cloze"];
-      either?:
-        components["schemas"]["Text"] | components["schemas"]["Cloze"] | null;
+      either?: components["schemas"]["Text"] | components["schemas"]["Cloze"] | null;
       extra: {
         [key: string]: unknown;
       };
@@ -418,8 +417,7 @@ export interface components {
     };
     "Note-Output": {
       content: components["schemas"]["Text"] | components["schemas"]["Cloze"];
-      either?:
-        components["schemas"]["Text"] | components["schemas"]["Cloze"] | null;
+      either?: components["schemas"]["Text"] | components["schemas"]["Cloze"] | null;
       extra: {
         [key: string]: unknown;
       };

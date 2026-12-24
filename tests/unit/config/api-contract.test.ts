@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import prettier from "prettier";
 import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -153,6 +154,16 @@ describe("WP-010 types generated from the committed contract", () => {
     );
     expect(text(TYPES)).toBe(types);
   });
+
+  it.each([TYPES, "tests/unit/api-types/fastapi.schema.ts"])(
+    "wp008_prettier_leaves_the_generated_types_alone %s",
+    async (path) => {
+      const { ignored } = await prettier.getFileInfo(join(repoRoot, path), {
+        ignorePath: join(repoRoot, ".prettierignore"),
+      });
+      expect(ignored).toBe(true);
+    },
+  );
 
   it("wp010_an_unknown_argument_is_refused", () => {
     expect(generate("--chek").status).toBe(1);
