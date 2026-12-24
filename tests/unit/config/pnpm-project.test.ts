@@ -98,6 +98,23 @@ describe("AC2 pnpm project of §16.2–§16.5", () => {
     expect(readme).toContain("`pnpm update <package>@<version>`");
     expect(readme).toContain("`pnpm update --depth Infinity <package>`");
     expect(readme).not.toContain("only versions published at least 7 days ago");
+    expect(readme).toContain("`pnpm why <package>`");
+    expect(readme).toContain("go straight to `overrides`");
+  });
+
+  it("wp007_readme_excludes_next_with_the_packages_of_its_release", () => {
+    const readme = repoFile("README.md").replace(/^ {3}/gm, "");
+    const example = reviewedExclusions.exec(readme)?.[0] ?? "";
+    const names = [...example.matchAll(/^ {2}- "?(.+)@([\d.]+)"?$/gm)];
+    const packages = names.map((match) => match[1]);
+    expect(packages).toEqual(expect.arrayContaining(["next", "@next/env"]));
+    expect(
+      packages.filter((name) => name?.startsWith("@next/swc-")),
+    ).toHaveLength(8);
+    expect(new Set(names.map((match) => match[2])).size).toBe(1);
+    expect(readme).toContain(
+      "`pnpm view <package>@<version> dependencies optionalDependencies`",
+    );
   });
 
   it("ac2_npmrc_is_exactly_section_16_4_without_comments", () => {

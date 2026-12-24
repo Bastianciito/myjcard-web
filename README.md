@@ -74,18 +74,41 @@ Dependabot proposes updates every week. A new Node.js version in the `Dockerfile
 
 When it chooses a version, pnpm refuses those published less than 7 days ago. Dependabot may therefore open no pull request for a security update, above all of an indirect dependency, and leave only the alert. Then, in a pull request that links the advisory:
 
-1. Add the exact version that fixes it to `pnpm-workspace.yaml`, never a bare name or a range:
+1. Add the exact version that fixes it to `pnpm-workspace.yaml`, together with the packages released with it. For `next`:
 
    ```yaml
    minimumReleaseAgeExclude:
-     - next@16.5.2
+     - next@16.5.3
+     - "@next/env@16.5.3"
+     - "@next/swc-darwin-arm64@16.5.3"
+     - "@next/swc-darwin-x64@16.5.3"
+     - "@next/swc-linux-arm64-gnu@16.5.3"
+     - "@next/swc-linux-arm64-musl@16.5.3"
+     - "@next/swc-linux-x64-gnu@16.5.3"
+     - "@next/swc-linux-x64-musl@16.5.3"
+     - "@next/swc-win32-arm64-msvc@16.5.3"
+     - "@next/swc-win32-x64-msvc@16.5.3"
    ```
 
+   - To find those packages, run `pnpm view <package>@<version> dependencies optionalDependencies` and take the ones of the same release.
+   - If one is missing, step 2 fails with `ERR_PNPM_NO_MATURE_MATCHING_VERSION` and names it. It names only one each time.
+   - pnpm then suggests adding the package name alone. Do not: a test accepts only exact versions.
+
 2. Update the package, and check that `pnpm-lock.yaml` holds that version and no other unexpected change:
-   - A direct dependency, listed in `package.json`: `pnpm update <package>@<version>`. The other form changes nothing here, because every direct dependency is pinned exactly.
-   - An indirect dependency: `pnpm update --depth Infinity <package>`. If nothing changes, a parent package pins the old version: update that parent. If no fixed parent exists, the package needs an entry in `overrides` of `pnpm-workspace.yaml`; a test refuses it on purpose, so change that test in the same reviewed pull request.
+   - **A direct dependency**, listed in `package.json`: `pnpm update <package>@<version>`. The other form changes nothing here, because every direct dependency is pinned exactly.
+   - **An indirect dependency**: `pnpm update --depth Infinity <package>`. If the lockfile does not get that version, find the parent package with `pnpm why <package>` and the range it asks for with `pnpm view <parent>@<version> dependencies`:
+     - The range allows the version: go straight to `overrides`, as below.
+     - The range does not allow it: update the parent. If no fixed parent exists, use `overrides`.
+
+   For `overrides`, keep the exclusion of step 1, add the entry to `pnpm-workspace.yaml` and run `pnpm install`. A test refuses it on purpose, so change that test in the same reviewed pull request:
+
+   ```yaml
+   overrides:
+     "jsdom>lru-cache": 11.6.6
+   ```
+
 3. Run `just check`, and have the pull request reviewed.
-4. Remove the line once the version is 7 days old.
+4. Remove the exclusions once the versions are 7 days old, and an override once the parent package no longer needs it.
 
 **CI does not enforce the wait**: pnpm applies it when it chooses a version, and a frozen install accepts whatever the lockfile holds. So read every change of `pnpm-lock.yaml`, and check the publication date of each new version.
 
