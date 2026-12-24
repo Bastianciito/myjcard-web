@@ -104,6 +104,23 @@ describe("WP-010 one openapi-fetch client on the server", () => {
     expect(api.requests[0]?.headers).not.toHaveProperty("cookie");
   });
 
+  it.each([
+    [undefined, undefined],
+    ["__Host-session=one; __Host-session=two", undefined],
+    ["__Host-session=good", "__Host-session=good"],
+  ])(
+    "wp010_a_cookie_set_by_the_caller_is_never_sent %j",
+    async (received, sent) => {
+      if (received !== undefined) {
+        incoming.set("cookie", received);
+      }
+      await apiClient().GET("/api/v1/healthz", {
+        headers: { Cookie: "__Host-session=caller; all=1" },
+      });
+      expect(api.requests[0]?.headers.cookie).toBe(sent);
+    },
+  );
+
   it("wp010_a_call_cannot_choose_its_origin_transport_or_redirects", async () => {
     incoming.set("cookie", "__Host-session=good");
     const other = await startApi();
