@@ -8,7 +8,7 @@ Status: skeleton. It renders a home page and wires the tooling, logging, tracing
 
 | Tool                                                         | Version                                      |
 | ------------------------------------------------------------ | -------------------------------------------- |
-| Node.js                                                      | 24 LTS (`.nvmrc`, `engines.node`)            |
+| Node.js                                                      | 24 LTS, the image version (`.nvmrc`)         |
 | [pnpm](https://pnpm.io)                                      | 10, pinned exactly by `packageManager`       |
 | [`just`](https://just.systems)                               | 1.30 or newer                                |
 | [`pre-commit`](https://pre-commit.com)                       | 4 or newer                                   |
@@ -25,7 +25,7 @@ cp .env.example .env
 just dev
 ```
 
-pnpm is the only package manager. `pnpm install --frozen-lockfile` installs exactly what `pnpm-lock.yaml` locks, only versions published at least 7 days ago (`minimumReleaseAge`), and runs no dependency install scripts (`onlyBuiltDependencies` is empty).
+pnpm is the only package manager. `pnpm install --frozen-lockfile` installs exactly what `pnpm-lock.yaml` locks and runs no dependency install scripts (`onlyBuiltDependencies` is empty). pnpm refuses versions published less than 7 days ago (`minimumReleaseAge`) when it chooses a version, for example in `pnpm add` or `pnpm update`, but not in a frozen install.
 
 ## Environment
 
@@ -53,9 +53,64 @@ Any `OTEL_SDK_DISABLED` value other than `true` leaves tracing on. Spans go to `
 | `just image`       | Builds `myjcard-web:local`                                                                     |
 | `just image-check` | Builds the image and runs it read-only as `node`, checking the home page and its CSP nonce     |
 
-`just check` fails if `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or a Bun lockfile appears, and if any comment reaches the code or configuration: the local eslint rule `local/no-comments` accepts only a one-line `// eslint-disable-next-line <rule> -- <reason>` (never naming `local/no-comments`), `// @ts-expect-error <reason>` and the shebang. `just lint` also runs `eslint --config eslint.comments.config.mjs --no-inline-config .`, which runs only `local/no-comments` over the same files and ignores every inline ESLint directive, so no `eslint-disable` comment can switch the rule off.
+`just check` fails if `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or a Bun lockfile appears, and if any comment reaches the code or configuration. The shared `no-comments` hook of [`myjcard-ci`](https://github.com/Bastianciito/myjcard-ci) checks configuration, scripts and styles, and its `no-private-files` hook refuses agent guides and internal documents. For JavaScript and TypeScript, the local eslint rule `local/no-comments` accepts only a one-line `// eslint-disable-next-line <rule> -- <reason>` (never naming `local/no-comments`), `// @ts-expect-error <reason>` and the shebang. `just lint` also runs `eslint --config eslint.comments.config.mjs --no-inline-config .`, which runs only `local/no-comments` over the same files and ignores every inline ESLint directive, so no `eslint-disable` comment can switch the rule off.
 
-The image runs with a read-only root filesystem and no `tmpfs`: image optimisation is off (media comes from `/api/v1/media`), `sharp` is left out of the standalone output and the proxy answers `/_next/image` with 404. The Docker image installs pnpm only after checking the tarball against the `sha512` in `packageManager`.
+The local eslint rule `local/no-logger-interpolation` bans printf-style arguments in logger calls, because redaction works by field name: write `logger.info("deck.opened")` or `logger.info({ extra: { count } }, "deck.opened")`, never `logger.info("deck %s", name)`. Only `src/lib/logger.ts` may import `pino`; give any new logger factory a name ending in `Logger`, so the rule sees it. To log an error with a constant event, write `logger.error({ err: error }, EVENT)`: the rule rejects `logger.error(error, EVENT)` when it cannot see that `error` is not a message.
+
+The image runs with a read-only root filesystem and no `tmpfs`: image optimisation is off (media comes from `/api/v1/media`), `sharp` is left out of the standalone output and the proxy answers `/_next/image` with 404. The runtime image has no `npm`, `apt`, `dpkg` or `su` and no setuid bit, setgid bit or file capability; the package database in `/var/lib/dpkg` stays because image scanners read it. The Docker image installs pnpm only after checking the tarball against the `sha512` in `packageManager`.
+
+## Continuous integration and releases
+
+The workflows call the shared ones of `myjcard-ci`, pinned by commit:
+
+- **`ci.yml`** runs on every pull request: the gate of the repository, which includes `just check`, and the build, test and scan of the image.
+- **`release.yml`** runs on `main`, every week and by hand. `release-please` keeps a release pull request open; merging it publishes the signed image with that version. The weekly run also scans the published image.
+
+A commit of type `feat`, `fix`, `deps`, `perf`, `refactor`, `revert` or `build` causes a release. The types `ci`, `docs`, `style`, `test` and `chore` do not, so never use them for a change of the image.
+
+Dependabot proposes updates every week. A new Node.js version in the `Dockerfile` also needs the same version in `.nvmrc`, by hand: a test fails until both match.
+
+### A security update that the 7-day wait blocks
+
+When it chooses a version, pnpm refuses those published less than 7 days ago. Dependabot may therefore open no pull request for a security update, above all of an indirect dependency, and leave only the alert. Then, in a pull request that links the advisory:
+
+1. Add the exact version that fixes it to `pnpm-workspace.yaml`, together with the packages released with it. For `next`:
+
+   ```yaml
+   minimumReleaseAgeExclude:
+     - next@16.5.3
+     - "@next/env@16.5.3"
+     - "@next/swc-darwin-arm64@16.5.3"
+     - "@next/swc-darwin-x64@16.5.3"
+     - "@next/swc-linux-arm64-gnu@16.5.3"
+     - "@next/swc-linux-arm64-musl@16.5.3"
+     - "@next/swc-linux-x64-gnu@16.5.3"
+     - "@next/swc-linux-x64-musl@16.5.3"
+     - "@next/swc-win32-arm64-msvc@16.5.3"
+     - "@next/swc-win32-x64-msvc@16.5.3"
+   ```
+
+   - To find those packages, run `pnpm view <package>@<version> dependencies optionalDependencies` and take the ones of the same release.
+   - If one is missing, step 2 fails with `ERR_PNPM_NO_MATURE_MATCHING_VERSION` and names it. It names only one each time.
+   - pnpm then suggests adding the package name alone. Do not: a test accepts only exact versions.
+
+2. Update the package, and check that `pnpm-lock.yaml` holds that version and no other unexpected change:
+   - **A direct dependency**, listed in `package.json`: `pnpm update <package>@<version>`. The other form changes nothing here, because every direct dependency is pinned exactly.
+   - **An indirect dependency**: `pnpm update --depth Infinity <package>`. If the lockfile does not get that version, find the parent package with `pnpm why <package>` and the range it asks for with `pnpm view <parent>@<version> dependencies`:
+     - The range allows the version: go straight to `overrides`, as below.
+     - The range does not allow it: update the parent. If no fixed parent exists, use `overrides`.
+
+   For `overrides`, keep the exclusion of step 1, add the entry to `pnpm-workspace.yaml` and run `pnpm install`. A test refuses it on purpose, so change that test in the same reviewed pull request:
+
+   ```yaml
+   overrides:
+     "jsdom>lru-cache": 11.6.6
+   ```
+
+3. Run `just check`, and have the pull request reviewed.
+4. Remove the exclusions once the versions are 7 days old, and an override once the parent package no longer needs it.
+
+**CI does not enforce the wait**: pnpm applies it when it chooses a version, and a frozen install accepts whatever the lockfile holds. So read every change of `pnpm-lock.yaml`, and check the publication date of each new version.
 
 ## Contributing
 

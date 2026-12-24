@@ -6,17 +6,18 @@ name="myjcard-web-smoke-$$"
 invalid_name="myjcard-web-smoke-invalid-$$"
 receiver_name="myjcard-web-smoke-otlp-$$"
 traced_name="myjcard-web-smoke-traced-$$"
+capability_name="myjcard-web-smoke-capability-$$"
 work="$(mktemp -d)"
 
 cleanup() {
-  docker rm --force --volumes "$name" "$invalid_name" "$traced_name" "$receiver_name" >/dev/null 2>&1 || true
+  docker rm --force --volumes "$name" "$invalid_name" "$traced_name" "$receiver_name" "$capability_name" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
 
 fail() {
   printf 'image smoke test failed: %s\n' "$1" >&2
-  for container in "$name" "$invalid_name" "$traced_name" "$receiver_name"; do
+  for container in "$name" "$invalid_name" "$traced_name" "$receiver_name" "$capability_name"; do
     docker logs "$container" >&2 2>/dev/null || true
   done
   exit 1
@@ -58,6 +59,59 @@ run_traced() {
     "$image" >/dev/null
 }
 
+capability_scan='
+  use strict;
+  use warnings;
+  use POSIX ();
+  my %numbers = (x86_64 => [195, 189], aarch64 => [12, 6]);
+  my $machine = (POSIX::uname())[4];
+  my $calls = $numbers{$machine} or die "unsupported machine $machine\n";
+  my ($list, $set) = @$calls;
+  my ($mode, $target) = @ARGV;
+  my $name = "security.capability";
+  if ($mode eq "plant") {
+    my $value = pack("V5", 0x02000000, 1 << 10, 0, 0, 0);
+    syscall($set, $target, $name, $value, length $value, 0) == 0 or die "plant: $!\n";
+    exit 0;
+  }
+  my $device = (lstat $target)[0] // die "$target: $!\n";
+  my $scanned = 0;
+  $/ = "\0";
+  while (my $path = <STDIN>) {
+    chomp $path;
+    my $found = (lstat $path)[0] // die "$path: $!\n";
+    next if $found != $device;
+    my $names = "\0" x 65536;
+    my $length = syscall($list, $path, $names, 65536);
+    die "$path: $!\n" if $length < 0;
+    $scanned++;
+    print "$path\n" if grep { $_ eq $name } split /\0/, substr($names, 0, $length);
+  }
+  die "only $scanned entries scanned\n" if $scanned < 1000;
+'
+
+run_capability_container() {
+  docker run --detach --name "$capability_name" --user 0 --network none \
+    --cap-drop ALL --cap-add DAC_OVERRIDE --cap-add SETFCAP \
+    --security-opt "no-new-privileges:true" \
+    --entrypoint sleep "$image" 300 >/dev/null
+}
+
+list_capabilities() {
+  docker exec --env "scan=$capability_scan" "$capability_name" bash -o pipefail -c \
+    'find / -xdev -print0 | perl -e "$scan" list /'
+}
+
+plant_capability() {
+  docker exec --env "scan=$capability_scan" "$capability_name" bash -euo pipefail -c '
+    deepest="$(find /app -xdev -type d -printf "%d %p\n" | sort -n | tail -n 1 | cut -d " " -f 2-)"
+    probe="$deepest/capability-probe"
+    touch "$probe"
+    perl -e "$scan" plant "$probe"
+    printf "%s\n" "$probe"
+  '
+}
+
 wait_for_log() {
   local container="$1" pattern="$2"
   for _ in $(seq 1 60); do
@@ -90,6 +144,28 @@ has_csp_nonce() {
 }
 
 run_hardened "$name" --env LOG_LEVEL=info
+
+docker export --output "$work/rootfs.tar" "$name" || fail "the image filesystem could not be exported"
+tar -tf "$work/rootfs.tar" >"$work/files.txt" || fail "the image file list could not be read"
+grep -Eq '(^|/)app/server\.js$' "$work/files.txt" || fail "the image file list is incomplete"
+system_tools="$(grep -E '(^|/)s?bin/(apt|apt-[^/]*|dpkg|dpkg-[^/]*|su)$' "$work/files.txt" || true)"
+[[ -z "$system_tools" ]] || fail "system tools are present in the runtime image: ${system_tools//$'\n'/ }"
+package_helpers="$(grep -E '^(\./)?(usr/(local/)?)?lib(exec|32|64)?/([^/]+/)?(apt|dpkg)/' "$work/files.txt" || true)"
+[[ -z "$package_helpers" ]] || fail "apt or dpkg helpers are present in the runtime image:"$'\n'"$package_helpers"
+tar -tvf "$work/rootfs.tar" >"$work/modes.txt" || fail "the image file modes could not be read"
+rm "$work/rootfs.tar"
+[[ "$(wc -l <"$work/modes.txt")" -eq "$(wc -l <"$work/files.txt")" ]] || fail "the image file modes are incomplete"
+package_programs="$(awk '$1 ~ /^[-h].*[xs]/ { sub(/ link to .*/, ""); print $NF }' "$work/modes.txt" | grep -Ev '(^|/)var/lib/dpkg/info/' | grep -E '(^|/)(apt|dpkg)([.-][^/]*)?$' || true)"
+[[ -z "$package_programs" ]] || fail "apt or dpkg programs are present in the runtime image:"$'\n'"$package_programs"
+special_modes="$(grep -E '^(.{3}|.{6})[sS]' "$work/modes.txt" || true)"
+[[ -z "$special_modes" ]] || fail "setuid or setgid bits are set in the runtime image:"$'\n'"$special_modes"
+run_capability_container
+capabilities="$(list_capabilities)" || fail "the file capabilities could not be read"
+[[ -z "$capabilities" ]] || fail "file capabilities are set in the runtime image:"$'\n'"$capabilities"
+planted="$(plant_capability)" || fail "no capability could be planted to test the scan"
+[[ -n "$planted" && "$(list_capabilities)" == "$planted" ]] ||
+  fail "the capability scan missed a planted capability"
+docker exec "$name" test -s /var/lib/dpkg/status || fail "the package database that image scanners read is missing"
 base="http://127.0.0.1:$(docker port "$name" 3000/tcp | head -n 1 | sed 's/.*://')"
 
 ready=false

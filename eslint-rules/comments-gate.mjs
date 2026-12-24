@@ -1,5 +1,5 @@
 const STRIPPED_KEYS = new Set(["rules", "linterOptions"]);
-const GLOBAL_IGNORE_KEYS = new Set(["ignores", "name"]);
+const GLOBAL_IGNORE_KEYS = new Set(["ignores", "name", "basePath"]);
 
 function isGlobalIgnore(entry) {
   const keys = Object.keys(entry);

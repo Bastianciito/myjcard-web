@@ -61,13 +61,59 @@ describe("AC2 pnpm project of §16.2–§16.5", () => {
   });
 
   it("ac2_node_24_is_pinned_in_nvmrc_and_engines", () => {
-    expect(repoFile(".nvmrc")).toBe("24\n");
+    expect(repoFile(".nvmrc")).toMatch(/^24\.\d+\.\d+\n$/);
     expect(packageJson.engines).toEqual({ node: "24.x" });
   });
 
+  it("wp007_nvmrc_pins_the_node_version_of_every_image_stage", () => {
+    const versions = [
+      ...repoFile("Dockerfile").matchAll(/^FROM node:([\d.]+)-/gm),
+    ].map((match) => match[1]);
+    expect(versions).toHaveLength(2);
+    expect(new Set(versions)).toEqual(new Set([repoFile(".nvmrc").trim()]));
+  });
+
+  const reviewedExclusions =
+    /^minimumReleaseAgeExclude:\n(?: {2}- "?(?:@[\w.-]+\/)?[\w.-]+@\d+\.\d+\.\d+(?:-[\w.]+)?"?\n)+/m;
+
   it("ac2_pnpm_workspace_is_exactly_section_16_4_without_comments", () => {
-    expect(repoFile("pnpm-workspace.yaml")).toBe(
-      "minimumReleaseAge: 10080\nonlyBuiltDependencies: []\n",
+    expect(
+      repoFile("pnpm-workspace.yaml").replace(reviewedExclusions, ""),
+    ).toBe("minimumReleaseAge: 10080\nonlyBuiltDependencies: []\n");
+  });
+
+  it.each([
+    ['minimumReleaseAgeExclude:\n  - next@16.5.2\n  - "@swc/x@1.0.1"\n', true],
+    ["minimumReleaseAgeExclude:\n  - next\n", false],
+    ["minimumReleaseAgeExclude:\n  - next@^16.5.2\n", false],
+    ['minimumReleaseAgeExclude:\n  - "*"\n', false],
+  ])("wp007_an_exclusion_names_one_exact_version %j", (text, isAllowed) => {
+    expect(text.replace(reviewedExclusions, "") === "").toBe(isAllowed);
+  });
+
+  it("wp007_readme_explains_a_security_update_that_the_wait_blocks", () => {
+    const readme = repoFile("README.md");
+    expect(readme).toContain("minimumReleaseAgeExclude");
+    expect(readme).toContain("CI does not enforce the wait");
+    expect(readme).toContain("`pnpm update <package>@<version>`");
+    expect(readme).toContain("`pnpm update --depth Infinity <package>`");
+    expect(readme).not.toContain("only versions published at least 7 days ago");
+    expect(readme).toContain("`pnpm why <package>`");
+    expect(readme).toContain("go straight to `overrides`");
+  });
+
+  it("wp007_readme_excludes_next_with_the_packages_of_its_release", () => {
+    const readme = repoFile("README.md").replace(/^ {3}/gm, "");
+    const example = reviewedExclusions.exec(readme)?.[0] ?? "";
+    const names = [...example.matchAll(/^ {2}- "?(.+)@([\d.]+)"?$/gm)];
+    const packages = names.map((match) => match[1]);
+    expect(packages).toEqual(expect.arrayContaining(["next", "@next/env"]));
+    expect(
+      packages.filter((name) => name?.startsWith("@next/swc-")),
+    ).toHaveLength(8);
+    expect(new Set(names.map((match) => match[2])).size).toBe(1);
+    expect(readme).toContain(
+      "`pnpm view <package>@<version> dependencies optionalDependencies`",
     );
   });
 
