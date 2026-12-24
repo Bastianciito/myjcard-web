@@ -75,56 +75,6 @@ function isGitIgnored(path: string): boolean {
   }
 }
 
-const GENERATED_FILES = new Set(["pnpm-lock.yaml"]);
-const HASH_COMMENT_NAMES = new Set([
-  ".npmrc",
-  ".nvmrc",
-  ".gitignore",
-  ".dockerignore",
-  ".prettierignore",
-  ".editorconfig",
-  ".env.example",
-  "justfile",
-  "Dockerfile",
-]);
-const HASH_COMMENT_EXTENSIONS = [".yaml", ".yml", ".sh", ".toml"];
-const SEMICOLON_COMMENT_NAMES = new Set([".npmrc", ".editorconfig"]);
-const BLOCK_COMMENT_EXTENSIONS = [".css"];
-
-function baseName(path: string): string {
-  return path.split("/").at(-1) ?? path;
-}
-
-type CommentSyntax = { hash: boolean; semicolon: boolean; block: boolean };
-
-function commentSyntax(path: string): CommentSyntax {
-  const name = baseName(path);
-  return {
-    hash:
-      HASH_COMMENT_NAMES.has(name) ||
-      HASH_COMMENT_EXTENSIONS.some((ext) => name.endsWith(ext)),
-    semicolon: SEMICOLON_COMMENT_NAMES.has(name),
-    block: BLOCK_COMMENT_EXTENSIONS.some((ext) => name.endsWith(ext)),
-  };
-}
-
-function isConfigWithComments(path: string): boolean {
-  const { hash, semicolon, block } = commentSyntax(path);
-  return hash || semicolon || block;
-}
-
-function commentLines(path: string, content: string): number[] {
-  const { hash, semicolon, block } = commentSyntax(path);
-  return content.split("\n").flatMap((line, index) => {
-    const isShebang = index === 0 && line.startsWith("#!");
-    const hasHash = hash && !isShebang && /(^|\s)#/.test(line);
-    const hasSemicolon = semicolon && /^\s*;/.test(line);
-    const hasBlock =
-      block && /\/\*|\/\//.test(line.replace(/https?:\/\/\S+/g, ""));
-    return hasHash || hasSemicolon || hasBlock ? [index + 1] : [];
-  });
-}
-
 describe("AC4 environment variables of §16.7 with .env.example", () => {
   it("ac4_env_example_lists_exactly_the_section_16_7_variables", () => {
     expect(repoFile(".env.example")).toBe(
@@ -281,6 +231,8 @@ describe("AC10 image of §16.10", () => {
     expect(smoke).toMatch(/\[\[ -z "\$package_helpers" \]\] \|\| fail/);
     expect(smoke).toMatch(/\[\[ -z "\$capabilities" \]\] \|\| fail/);
     expect(smoke).toContain("the capability scan missed a planted capability");
+    expect(smoke).toContain("--cap-add DAC_OVERRIDE");
+    expect(smoke).not.toContain("DAC_READ_SEARCH");
   });
 
   it("ac10_build_context_is_an_allowlist", () => {
@@ -336,45 +288,37 @@ describe("AC11 just check runs eslint, prettier, tsc and vitest", () => {
 });
 
 describe("AC12 zero comments in config files", () => {
-  const files = repositoryFiles().filter((path) => !GENERATED_FILES.has(path));
-  const configFiles = files.filter(isConfigWithComments);
+  const hooks = repoFile(".pre-commit-config.yaml");
 
-  it("ac12_the_scan_covers_the_config_files", () => {
-    for (const expected of [
-      ".npmrc",
-      "pnpm-workspace.yaml",
-      "justfile",
-      "Dockerfile",
-      ".env.example",
-    ]) {
-      expect(configFiles).toContain(expected);
+  it("wp007_the_shared_hooks_refuse_comments_and_private_files", () => {
+    expect(hooks).toMatch(
+      /- repo: https:\/\/github\.com\/Bastianciito\/myjcard-ci\n +rev: [0-9a-f]{40} # frozen: v\d+\.\d+\.\d+\n +hooks:\n +- id: no-comments\n +args: \[--javascript-by-eslint\]\n +- id: no-private-files\n/,
+    );
+  });
+
+  it("wp007_every_hook_names_its_version", () => {
+    const revisions = hooks.match(/^ +rev: .*$/gm) ?? [];
+    expect(revisions).toHaveLength(hooks.match(/- repo: /g)?.length ?? 0);
+    for (const revision of revisions) {
+      expect(revision).toMatch(
+        /^ +rev: [0-9a-f]{40} # frozen: v\d+\.\d+\.\d+$/,
+      );
     }
   });
 
-  it.each(configFiles)("ac12_no_comments_in %s", (path) => {
-    expect(commentLines(path, repoFile(path))).toEqual([]);
+  it("wp007_stylesheets_hold_no_double_slash_that_css_does_not_know", () => {
+    const stylesheets = repositoryFiles().filter((path) =>
+      path.endsWith(".css"),
+    );
+    expect(stylesheets).toContain("src/app/globals.css");
+    for (const path of stylesheets) {
+      expect(repoFile(path).replace(/https?:\/\/\S+/g, ""), path).not.toContain(
+        "//",
+      );
+    }
   });
 
-  it("ac12_detector_finds_hash_semicolon_and_block_comments", () => {
-    expect(
-      commentLines("justfile", "# note\nrecipe:\n    echo hi # trailing\n"),
-    ).toEqual([1, 3]);
-    expect(commentLines(".npmrc", "; note\nsave-exact=true\n")).toEqual([1]);
-    expect(
-      commentLines(
-        "src/app/globals.css",
-        '/* note */\n@import "tailwindcss";\n',
-      ),
-    ).toEqual([1]);
-    expect(
-      commentLines("scripts/x.sh", '#!/usr/bin/env bash\necho "${#a}"\n'),
-    ).toEqual([]);
-  });
-
-  it("ac12_only_the_lockfile_is_exempt_and_next_env_stays_untracked", () => {
-    expect(
-      repositoryFiles().filter((path) => GENERATED_FILES.has(path)),
-    ).toEqual(["pnpm-lock.yaml"]);
+  it("ac12_next_env_stays_untracked", () => {
     expect(isGitIgnored("next-env.d.ts")).toBe(true);
     expect(repositoryFiles()).not.toContain("next-env.d.ts");
   });
