@@ -53,6 +53,8 @@ The server sends `traceparent` only to the origin in `MYJCARD_API_INTERNAL_URL`.
 1. Copy `openapi.json` from the chosen commit or release of `myjcard-api` over `openapi/openapi.json`, and name that commit or release in the commit message.
 2. Run `pnpm gen:api` and commit both files. `just check` fails while the types do not match the contract.
 
+`scripts/generate-api-types.mjs` writes those types with Node alone. It knows the parts of OpenAPI that a FastAPI application normally uses, and refuses any other with the place in the document, without writing anything. When the contract starts to use a new part, add it to `scripts/api-types` with a test.
+
 `apiClient()` from `@/lib/api/client` is the only way to call the API, in Server and Client Components:
 
 ```ts
@@ -72,7 +74,7 @@ const { data, error } = await apiClient().GET("/api/v1/healthz");
 | `just image`       | Builds `myjcard-web:local`                                                                                          |
 | `just image-check` | Builds the image and runs it read-only as `node`, checking the home page and its CSP nonce                          |
 
-`just check` fails if `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or a Bun lockfile appears, and if any comment reaches the code or configuration. The shared `no-comments` hook of [`myjcard-ci`](https://github.com/Bastianciito/myjcard-ci) checks configuration, scripts and styles, and its `no-private-files` hook refuses agent guides and internal documents. For JavaScript and TypeScript, the local eslint rule `local/no-comments` accepts only a one-line `// eslint-disable-next-line <rule> -- <reason>` (never naming `local/no-comments`), `// @ts-expect-error <reason>` and the shebang. Only the generated `src/lib/api/schema.d.ts` is exempt. `just lint` also runs `eslint --config eslint.comments.config.mjs --no-inline-config .`, which runs only `local/no-comments` over the same files and ignores every inline ESLint directive, so no `eslint-disable` comment can switch the rule off.
+`just check` fails if `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or a Bun lockfile appears, and if any comment reaches the code or configuration. The shared `no-comments` hook of [`myjcard-ci`](https://github.com/Bastianciito/myjcard-ci) checks configuration, scripts and styles, and its `no-private-files` hook refuses agent guides and internal documents. For JavaScript and TypeScript, the local eslint rule `local/no-comments` accepts only a one-line `// eslint-disable-next-line <rule> -- <reason>` (never naming `local/no-comments`), `// @ts-expect-error <reason>` and the shebang. `just lint` also runs `eslint --config eslint.comments.config.mjs --no-inline-config .`, which runs only `local/no-comments` over the same files and ignores every inline ESLint directive, so no `eslint-disable` comment can switch the rule off.
 
 The local eslint rule `local/no-logger-interpolation` bans printf-style arguments in logger calls, because redaction works by field name: write `logger.info("deck.opened")` or `logger.info({ extra: { count } }, "deck.opened")`, never `logger.info("deck %s", name)`. Only `src/lib/logger.ts` may import `pino`; give any new logger factory a name ending in `Logger`, so the rule sees it. To log an error with a constant event, write `logger.error({ err: error }, EVENT)`: the rule rejects `logger.error(error, EVENT)` when it cannot see that `error` is not a message.
 

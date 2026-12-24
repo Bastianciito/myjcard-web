@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --coverage",
     "test:e2e": "playwright test",
-    "gen:api": "openapi-typescript openapi/openapi.json -o src/lib/api/schema.d.ts"
+    "gen:api": "node scripts/generate-api-types.mjs"
   },
   "dependencies": {
     "@opentelemetry/api": "1.9.1",
@@ -48,7 +48,6 @@
     "eslint": "10.17.0",
     "eslint-config-next": "16.5.1",
     "jsdom": "31.3.0",
-    "openapi-typescript": "7.13.0",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
