@@ -25,7 +25,7 @@ cp .env.example .env
 just dev
 ```
 
-pnpm is the only package manager. `pnpm install --frozen-lockfile` installs exactly what `pnpm-lock.yaml` locks, only versions published at least 7 days ago (`minimumReleaseAge`), and runs no dependency install scripts (`onlyBuiltDependencies` is empty).
+pnpm is the only package manager. `pnpm install --frozen-lockfile` installs exactly what `pnpm-lock.yaml` locks and runs no dependency install scripts (`onlyBuiltDependencies` is empty). pnpm refuses versions published less than 7 days ago (`minimumReleaseAge`) when it chooses a version, for example in `pnpm add` or `pnpm update`, but not in a frozen install.
 
 ## Environment
 
@@ -72,7 +72,7 @@ Dependabot proposes updates every week. A new Node.js version in the `Dockerfile
 
 ### A security update that the 7-day wait blocks
 
-pnpm refuses versions published less than 7 days ago. Dependabot may therefore open no pull request for a security update, above all of an indirect dependency, and leave only the alert. Then, in a pull request that links the advisory:
+When it chooses a version, pnpm refuses those published less than 7 days ago. Dependabot may therefore open no pull request for a security update, above all of an indirect dependency, and leave only the alert. Then, in a pull request that links the advisory:
 
 1. Add the exact version that fixes it to `pnpm-workspace.yaml`, never a bare name or a range:
 
@@ -81,7 +81,9 @@ pnpm refuses versions published less than 7 days ago. Dependabot may therefore o
      - next@16.5.2
    ```
 
-2. Update the package with `pnpm update --depth Infinity <package>`, and check that `pnpm-lock.yaml` holds that version and no other unexpected change. If nothing changes, a parent package pins the old version: update that parent. If no fixed parent exists, the package needs an entry in `overrides` of `pnpm-workspace.yaml`; a test refuses it on purpose, so change that test in the same reviewed pull request.
+2. Update the package, and check that `pnpm-lock.yaml` holds that version and no other unexpected change:
+   - A direct dependency, listed in `package.json`: `pnpm update <package>@<version>`. The other form changes nothing here, because every direct dependency is pinned exactly.
+   - An indirect dependency: `pnpm update --depth Infinity <package>`. If nothing changes, a parent package pins the old version: update that parent. If no fixed parent exists, the package needs an entry in `overrides` of `pnpm-workspace.yaml`; a test refuses it on purpose, so change that test in the same reviewed pull request.
 3. Run `just check`, and have the pull request reviewed.
 4. Remove the line once the version is 7 days old.
 

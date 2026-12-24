@@ -95,6 +95,9 @@ describe("AC2 pnpm project of §16.2–§16.5", () => {
     const readme = repoFile("README.md");
     expect(readme).toContain("minimumReleaseAgeExclude");
     expect(readme).toContain("CI does not enforce the wait");
+    expect(readme).toContain("`pnpm update <package>@<version>`");
+    expect(readme).toContain("`pnpm update --depth Infinity <package>`");
+    expect(readme).not.toContain("only versions published at least 7 days ago");
   });
 
   it("ac2_npmrc_is_exactly_section_16_4_without_comments", () => {
