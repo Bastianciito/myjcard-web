@@ -55,7 +55,7 @@ Any `OTEL_SDK_DISABLED` value other than `true` leaves tracing on. Spans go to `
 
 `just check` fails if `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or a Bun lockfile appears, and if any comment reaches the code or configuration. The shared `no-comments` hook of [`myjcard-ci`](https://github.com/Bastianciito/myjcard-ci) checks configuration, scripts and styles, and its `no-private-files` hook refuses agent guides and internal documents. For JavaScript and TypeScript, the local eslint rule `local/no-comments` accepts only a one-line `// eslint-disable-next-line <rule> -- <reason>` (never naming `local/no-comments`), `// @ts-expect-error <reason>` and the shebang. `just lint` also runs `eslint --config eslint.comments.config.mjs --no-inline-config .`, which runs only `local/no-comments` over the same files and ignores every inline ESLint directive, so no `eslint-disable` comment can switch the rule off.
 
-The local eslint rule `local/no-logger-interpolation` bans printf-style arguments in logger calls, because redaction works by field name: write `logger.info("deck.opened")` or `logger.info({ extra: { count } }, "deck.opened")`, never `logger.info("deck %s", name)`. To log an error with a constant event, write `logger.error({ err: error }, EVENT)`: the rule rejects `logger.error(error, EVENT)` when it cannot see that `error` is not a message.
+The local eslint rule `local/no-logger-interpolation` bans printf-style arguments in logger calls, because redaction works by field name: write `logger.info("deck.opened")` or `logger.info({ extra: { count } }, "deck.opened")`, never `logger.info("deck %s", name)`. Only `src/lib/logger.ts` may import `pino`; give any new logger factory a name ending in `Logger`, so the rule sees it. To log an error with a constant event, write `logger.error({ err: error }, EVENT)`: the rule rejects `logger.error(error, EVENT)` when it cannot see that `error` is not a message.
 
 The image runs with a read-only root filesystem and no `tmpfs`: image optimisation is off (media comes from `/api/v1/media`), `sharp` is left out of the standalone output and the proxy answers `/_next/image` with 404. The runtime image has no `npm`, `apt`, `dpkg` or `su` and no setuid bit, setgid bit or file capability; the package database in `/var/lib/dpkg` stays because image scanners read it. The Docker image installs pnpm only after checking the tarball against the `sha512` in `packageManager`.
 
@@ -69,6 +69,23 @@ The workflows call the shared ones of `myjcard-ci`, pinned by commit:
 A commit of type `feat`, `fix`, `deps`, `perf`, `refactor`, `revert` or `build` causes a release. The types `ci`, `docs`, `style`, `test` and `chore` do not, so never use them for a change of the image.
 
 Dependabot proposes updates every week. A new Node.js version in the `Dockerfile` also needs the same version in `.nvmrc`, by hand: a test fails until both match.
+
+### A security update that the 7-day wait blocks
+
+pnpm refuses versions published less than 7 days ago. Dependabot may therefore open no pull request for a security update, above all of an indirect dependency, and leave only the alert. Then, in a pull request that links the advisory:
+
+1. Add the exact version that fixes it to `pnpm-workspace.yaml`, never a bare name or a range:
+
+   ```yaml
+   minimumReleaseAgeExclude:
+     - next@16.5.2
+   ```
+
+2. Update the package with `pnpm update --depth Infinity <package>`, and check that `pnpm-lock.yaml` holds that version and no other unexpected change. If nothing changes, a parent package pins the old version: update that parent. If no fixed parent exists, the package needs an entry in `overrides` of `pnpm-workspace.yaml`; a test refuses it on purpose, so change that test in the same reviewed pull request.
+3. Run `just check`, and have the pull request reviewed.
+4. Remove the line once the version is 7 days old.
+
+**CI does not enforce the wait**: pnpm applies it when it chooses a version, and a frozen install accepts whatever the lockfile holds. So read every change of `pnpm-lock.yaml`, and check the publication date of each new version.
 
 ## Contributing
 
