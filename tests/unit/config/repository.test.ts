@@ -231,6 +231,8 @@ describe("AC10 image of §16.10", () => {
     expect(smoke).toMatch(/\[\[ -z "\$package_helpers" \]\] \|\| fail/);
     expect(smoke).toMatch(/\[\[ -z "\$capabilities" \]\] \|\| fail/);
     expect(smoke).toContain("the capability scan missed a planted capability");
+    expect(smoke).toContain('find /app -xdev -type d -printf "%d %p\\n"');
+    expect(smoke.match(/\$\(list_capabilities\)/g)).toHaveLength(2);
     expect(smoke).toContain("--cap-add DAC_OVERRIDE");
     expect(smoke).not.toContain("DAC_READ_SEARCH");
   });

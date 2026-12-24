@@ -87,7 +87,7 @@ capability_scan='
     $scanned++;
     print "$path\n" if grep { $_ eq $name } split /\0/, substr($names, 0, $length);
   }
-  die "only $scanned entries scanned\n" if $scanned < ($target eq "/" ? 1000 : 1);
+  die "only $scanned entries scanned\n" if $scanned < 1000;
 '
 
 run_capability_container() {
@@ -99,12 +99,17 @@ run_capability_container() {
 
 list_capabilities() {
   docker exec --env "scan=$capability_scan" "$capability_name" bash -o pipefail -c \
-    'find "$1" -xdev -print0 | perl -e "$scan" list "$1"' scan "$1"
+    'find / -xdev -print0 | perl -e "$scan" list /'
 }
 
 plant_capability() {
-  docker exec --env "scan=$capability_scan" "$capability_name" bash -c \
-    'mkdir "${1%/*}" && touch "$1" && perl -e "$scan" plant "$1"' plant "$1"
+  docker exec --env "scan=$capability_scan" "$capability_name" bash -euo pipefail -c '
+    deepest="$(find /app -xdev -type d -printf "%d %p\n" | sort -n | tail -n 1 | cut -d " " -f 2-)"
+    probe="$deepest/capability-probe"
+    touch "$probe"
+    perl -e "$scan" plant "$probe"
+    printf "%s\n" "$probe"
+  '
 }
 
 wait_for_log() {
@@ -155,10 +160,10 @@ package_programs="$(awk '$1 ~ /^[-h].*[xs]/ { sub(/ link to .*/, ""); print $NF 
 special_modes="$(grep -E '^(.{3}|.{6})[sS]' "$work/modes.txt" || true)"
 [[ -z "$special_modes" ]] || fail "setuid or setgid bits are set in the runtime image:"$'\n'"$special_modes"
 run_capability_container
-capabilities="$(list_capabilities /)" || fail "the file capabilities could not be read"
+capabilities="$(list_capabilities)" || fail "the file capabilities could not be read"
 [[ -z "$capabilities" ]] || fail "file capabilities are set in the runtime image:"$'\n'"$capabilities"
-plant_capability /var/tmp/planted/probe || fail "no capability could be planted to test the scan"
-[[ "$(list_capabilities /var/tmp/planted)" == /var/tmp/planted/probe ]] ||
+planted="$(plant_capability)" || fail "no capability could be planted to test the scan"
+[[ -n "$planted" && "$(list_capabilities)" == "$planted" ]] ||
   fail "the capability scan missed a planted capability"
 docker exec "$name" test -s /var/lib/dpkg/status || fail "the package database that image scanners read is missing"
 base="http://127.0.0.1:$(docker port "$name" 3000/tcp | head -n 1 | sed 's/.*://')"
