@@ -142,6 +142,15 @@ describe("WP-010 the generator covers what FastAPI writes", () => {
     expect(types).toContain("inline?: string;");
   });
 
+  it("wp008_a_range_of_statuses_and_the_default_are_names", () => {
+    const types = generateApiTypes(
+      contract({ responses: { 200: {}, "4XX": {}, default: {} } }),
+    );
+    for (const name of ["200", '"4XX"', "default"]) {
+      expect(types).toContain(`\n        ${name}: {\n          headers: {`);
+    }
+  });
+
   it("wp010_the_same_contract_gives_the_same_types", () => {
     const text = read("fastapi.openapi.json");
     expect(generateApiTypes(text)).toBe(generateApiTypes(text));
@@ -215,7 +224,7 @@ describe("WP-010 the generator refuses what it does not know", () => {
   });
   const toA = { a: "#/components/schemas/A" };
 
-  it.each([
+  it.each<[unknown, string, string]>([
     [{}, "", "the schema does not say its type"],
     [{ title: "Any" }, "", "the schema does not say its type"],
     [true, "", "expected an object"],
@@ -272,6 +281,32 @@ describe("WP-010 the generator refuses what it does not know", () => {
       "/additionalProperties",
       "expected an object",
     ],
+    [{ oneOf: [] }, "/oneOf", "at least one item"],
+    [{ allOf: [] }, "/allOf", "at least one item"],
+    [{ anyOf: TEXT }, "/anyOf", "at least one item"],
+    [{ anyOf: [TEXT, {}] }, "/anyOf/1", "does not say its type"],
+    [{ oneOf: [{}] }, "/oneOf/0", "does not say its type"],
+    [{ allOf: [{}] }, "/allOf/0", "does not say its type"],
+    [{ type: "array", items: {} }, "/items", "does not say its type"],
+    [{ enum: [2 ** 53] }, "/enum/0", "expected a string"],
+    [{ const: 1, type: "boolean" }, "/const", "does not match the type"],
+    [{ const: 1.5, type: "integer" }, "/const", "does not match the type"],
+    [{ const: true, type: "number" }, "/const", "does not match the type"],
+    [{ const: 1, type: "string" }, "/const", "does not match the type"],
+    [{ const: "", type: "null" }, "/const", "does not match the type"],
+    [{ const: "a", type: "object" }, "/const", "does not match the type"],
+    [{ enum: ["a", 1], type: "string" }, "/enum/1", "does not match the type"],
+    [{ $ref: 1 }, "/$ref", "must name a schema"],
+    [
+      { type: "object", properties: { a: TEXT }, required: "a" },
+      "/required",
+      "must list names of the properties",
+    ],
+    [
+      { type: "object", properties: { a: { ...TEXT, readOnly: 1 } } },
+      "/properties/a/readOnly",
+      "expected true or false",
+    ],
   ])("wp010_schema_refused %j", (schema, place, problem) => {
     const message = refusal(contract({}, { Other: TEXT, Tested: schema }));
     expect(message).toContain(`"#/components/schemas/Tested${place}": `);
@@ -299,6 +334,177 @@ describe("WP-010 the generator refuses what it does not know", () => {
     const schemas = { A: absent, Tested: chosenBy(toA) };
     expect(refusal(contract({}, schemas))).toContain(
       "/Tested/discriminator/mapping",
+    );
+  });
+
+  const KEYWORDS: Json = {
+    $ref: OTHER.$ref,
+    additionalProperties: true,
+    allOf: [TEXT],
+    anyOf: [TEXT],
+    const: "a",
+    discriminator: { propertyName: "kind", mapping: toA },
+    enum: ["a"],
+    items: TEXT,
+    oneOf: [TEXT],
+    properties: {},
+    required: [],
+    type: "string",
+  };
+
+  it.each<[Json, string[]]>([
+    [OTHER, ["$ref"]],
+    [{ const: "a" }, ["const", "type"]],
+    [{ enum: ["a"] }, ["enum", "type"]],
+    [{ anyOf: [TEXT] }, ["anyOf"]],
+    [chosenBy(toA), ["oneOf", "discriminator"]],
+    [{ allOf: [TEXT] }, ["allOf"]],
+    [TEXT, ["type", "const", "enum"]],
+    [{ type: "array", items: TEXT }, ["type", "items"]],
+    [
+      { type: "object", properties: {} },
+      ["type", "properties", "required", "additionalProperties"],
+    ],
+  ])("wp008_no_other_keyword_may_stand_beside %j", (schema, own) => {
+    const others = Object.entries(KEYWORDS).filter(
+      ([key]) => !own.includes(key),
+    );
+    const schemas = { A: variant({ const: "a" }), Other: TEXT };
+    expect(refusal(contract({}, { ...schemas, Tested: schema }))).toBe(
+      "accepted",
+    );
+    for (const [key, value] of others) {
+      const Tested = { ...schema, [key]: value };
+      expect(refusal(contract({}, { ...schemas, Tested })), key).toContain(
+        unsupported,
+      );
+    }
+  });
+
+  const withoutKind = { type: "object", properties: { other: TEXT } };
+  const discriminatorPlace = "/Tested/discriminator";
+
+  it.each<[string, unknown, Json, string, string]>([
+    [
+      "an unknown key",
+      variant({ const: "a" }),
+      { discriminator: { ...chosenBy(toA).discriminator, "x-a": 1 } },
+      `${discriminatorPlace}/x-a`,
+      unsupported,
+    ],
+    [
+      "something that is not an object",
+      variant({ const: "a" }),
+      { discriminator: "kind" },
+      discriminatorPlace,
+      "expected an object",
+    ],
+    [
+      "no property",
+      variant({ const: "a" }),
+      { discriminator: { mapping: toA } },
+      discriminatorPlace,
+      '"propertyName" is missing',
+    ],
+    [
+      "no mapping",
+      variant({ const: "a" }),
+      { discriminator: { propertyName: "kind" } },
+      discriminatorPlace,
+      '"mapping" is missing',
+    ],
+    [
+      "an empty mapping",
+      variant({ const: "a" }),
+      chosenBy({}),
+      `${discriminatorPlace}/mapping`,
+      "does not match the values",
+    ],
+    [
+      "an empty mapping for a free text",
+      variant(TEXT),
+      chosenBy({}),
+      `${discriminatorPlace}/mapping`,
+      "does not match the values",
+    ],
+    [
+      "a mapping that is not an object",
+      variant({ const: "a" }),
+      { discriminator: { propertyName: "kind", mapping: [] } },
+      `${discriminatorPlace}/mapping`,
+      "expected an object",
+    ],
+    [
+      "a mapping to a schema that is no alternative",
+      variant({ const: "a" }),
+      chosenBy({ ...toA, b: "#/components/schemas/Other" }),
+      `${discriminatorPlace}/mapping/b`,
+      "must name one of the alternatives",
+    ],
+    [
+      "an alternative without a name",
+      variant({ const: "a" }),
+      { ...chosenBy(toA), oneOf: [variant({ const: "a" })] },
+      "/Tested/oneOf/0",
+      "must name a schema",
+    ],
+    [
+      "an alternative that is not an object",
+      variant({ const: "a" }),
+      { ...chosenBy(toA), oneOf: ["A"] },
+      "/Tested/oneOf/0",
+      "expected an object",
+    ],
+    [
+      "no alternative",
+      variant({ const: "a" }),
+      { ...chosenBy(toA), oneOf: [] },
+      "/Tested/oneOf",
+      "at least one item",
+    ],
+    [
+      "an alternative without the property",
+      withoutKind,
+      chosenBy(toA),
+      `${discriminatorPlace}/mapping`,
+      "does not match the values",
+    ],
+    [
+      "an empty mapping for an alternative without the property",
+      withoutKind,
+      chosenBy({}),
+      `${discriminatorPlace}/mapping`,
+      "does not match the values",
+    ],
+    [
+      "an alternative whose required is not a list",
+      { ...variant({ const: "a" }), required: 1 },
+      chosenBy(toA),
+      `${discriminatorPlace}/mapping`,
+      "does not match the values",
+    ],
+  ])(
+    "wp008_a_discriminator_is_refused_with %s",
+    (_name, alternative, change, place, problem) => {
+      const schemas = {
+        Tested: { ...chosenBy(toA), ...change },
+        A: alternative,
+        Other: variant({ const: "b" }),
+      };
+      const message = refusal(contract({}, schemas));
+      expect(message).toContain(`"#/components/schemas${place}": `);
+      expect(message).toContain(problem);
+    },
+  );
+
+  it.each<[unknown, string]>([
+    [null, "/A"],
+    [{ type: "object", properties: [] }, "/A/properties"],
+    [{ type: "object", properties: { kind: true } }, "/A/properties/kind"],
+  ])("wp008_a_broken_alternative_is_refused %j", (alternative, place) => {
+    const schemas = { Tested: chosenBy(toA), A: alternative };
+    expect(refusal(contract({}, schemas))).toBe(
+      `"#/components/schemas${place}": expected an object`,
     );
   });
 
@@ -332,8 +538,80 @@ describe("WP-010 the generator refuses what it does not know", () => {
     [{ responses: { ok: { description: "" } } }, "/responses/ok"],
     [answer({ links: {} }), "/responses/200/links"],
     [answer({ headers: { ETag: {} } }), "/responses/200/headers/ETag"],
+    [{ parameters: [null] }, "/parameters/0"],
+    [{ parameters: [{ ...ID, content: {} }] }, "/parameters/0/content"],
+    [{ parameters: [{ ...ID, explode: true }] }, "/parameters/0/explode"],
+    [{ parameters: [{ in: "path", schema: TEXT }] }, "/parameters/0"],
+    [{ parameters: [{ name: "id", schema: TEXT }] }, "/parameters/0"],
+    [{ parameters: [{ ...ID, name: 1 }] }, "/parameters/0"],
+    [{ parameters: [{ ...ID, schema: {} }] }, "/parameters/0/schema"],
+    [
+      { parameters: [{ in: "path", name: "id", required: true }] },
+      "/parameters/0",
+    ],
+    [{ requestBody: null }, "/requestBody"],
+    [{ requestBody: {} }, "/requestBody"],
+    [{ requestBody: { content: null } }, "/requestBody/content"],
+    [
+      { requestBody: { content: { "a/b": { schema: TEXT } }, required: 1 } },
+      "/requestBody/required",
+    ],
+    [body({ "a/b": null }), "/requestBody/content/a~1b"],
+    [body({ "a/b": { schema: {} } }), "/requestBody/content/a~1b/schema"],
+    [
+      body({ "a/b": { schema: TEXT, "x-a": 1 } }),
+      "/requestBody/content/a~1b/x-a",
+    ],
+    [{ responses: undefined }, ""],
+    [{ responses: null }, "/responses"],
+    [{ responses: { 200: null } }, "/responses/200"],
+    [{ responses: { 600: { description: "" } } }, "/responses/600"],
+    [{ responses: { "2xx": { description: "" } } }, "/responses/2xx"],
+    [answer({ content: {} }), "/responses/200/content"],
+    [answer({ headers: [] }), "/responses/200/headers"],
+    [answer({ headers: { ETag: null } }), "/responses/200/headers/ETag"],
+    [
+      answer({ headers: { ETag: { schema: TEXT, style: "simple" } } }),
+      "/responses/200/headers/ETag/style",
+    ],
+    [
+      answer({ headers: { ETag: { schema: TEXT, required: "yes" } } }),
+      "/responses/200/headers/ETag/required",
+    ],
+    [
+      answer({ headers: { ETag: { schema: {} } } }),
+      "/responses/200/headers/ETag/schema",
+    ],
   ])("wp010_operation_refused %j", (operation, place) => {
     expect(refusal(contract(operation))).toContain(`"${PATH_PLACE}${place}": `);
+  });
+
+  it.each([
+    ["/a/{id}/{id}", ["id"]],
+    ["/a/{id", ["id"]],
+    ["/a/id}", ["id"]],
+    ["/a/{{id}}", ["id"]],
+    ["/a/{}", [""]],
+    ["/a/{i-d}", ["i-d"]],
+    ["/a/{id:path}", ["id:path"]],
+    ["/a/{id}/{b}", ["id"]],
+    ["/a/{id}", ["id", "b"]],
+    ["/a", ["id"]],
+  ])("wp008_a_path_is_refused %s with %j", (path, names) => {
+    const parameters = names.map((name) => ({ ...ID, name }));
+    const operation = { parameters, responses: { 204: {} } };
+    expect(
+      refusal(contract({}, {}, { paths: { [path]: { get: operation } } })),
+    ).toBe(
+      `"#/paths/${path.replaceAll("/", "~1")}/get": the path parameters do not match the path`,
+    );
+  });
+
+  it("wp008_one_name_may_be_in_the_path_and_in_the_query", () => {
+    const inQuery = { in: "query", name: "id", schema: { type: "integer" } };
+    const types = generateApiTypes(contract({ parameters: [ID, inQuery] }));
+    expect(types).toContain("query?: {\n          id?: number;\n        };");
+    expect(types).toContain("path: {\n          id: string;\n        };");
   });
 
   it.each<[Json, string]>([
@@ -346,6 +624,21 @@ describe("WP-010 the generator refuses what it does not know", () => {
     [{ webhooks: {} }, "#/webhooks"],
     [{ servers: [] }, "#/servers"],
     [{ components: { parameters: {} } }, "#/components/parameters"],
+    [{ components: { responses: {} } }, "#/components/responses"],
+    [{ components: { requestBodies: {} } }, "#/components/requestBodies"],
+    [{ components: { headers: {} } }, "#/components/headers"],
+    [{ components: { pathItems: {} } }, "#/components/pathItems"],
+    [{ components: [] }, "#/components"],
+    [{ components: { schemas: [] } }, "#/components/schemas"],
+    [{ openapi: undefined }, "#"],
+    [{ openapi: "3.1" }, "#/openapi"],
+    [{ openapi: "13.1.0" }, "#/openapi"],
+    [{ paths: undefined }, "#"],
+    [{ paths: null }, "#/paths"],
+    [{ paths: { "/a": null } }, "#/paths/~1a"],
+    [{ paths: { "/a": { servers: [] } } }, "#/paths/~1a/servers"],
+    [{ paths: { "/a": { query: {} } } }, "#/paths/~1a/query"],
+    [{ paths: { "/a": { get: null } } }, "#/paths/~1a/get"],
   ])("wp010_document_refused %j", (rest, place) => {
     expect(refusal(contract({}, {}, rest))).toContain(`"${place}": `);
   });

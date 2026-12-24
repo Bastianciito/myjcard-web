@@ -8,9 +8,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import packageJson from "../../../package.json" with { type: "json" };
@@ -18,6 +19,57 @@ import packageJson from "../../../package.json" with { type: "json" };
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const CONTRACT = "openapi/openapi.json";
 const TYPES = "src/lib/api/schema.d.ts";
+
+const GENERATOR_FILES = [
+  "scripts/generate-api-types.mjs",
+  ...readdirSync(join(repoRoot, "scripts/api-types"), { recursive: true })
+    .map(String)
+    .filter((name) => name.endsWith(".mjs"))
+    .map((name) => `scripts/api-types/${name}`),
+];
+const NODE_MODULES = ["node:fs", "node:util"];
+const MODULE_LOADERS = ["require", "getBuiltinModule"];
+
+function isAllowedImport(
+  file: string,
+  node: ts.ImportDeclaration | ts.ExportDeclaration,
+): boolean {
+  if (ts.isImportDeclaration(node) && node.importClause === undefined) {
+    return false;
+  }
+  if (node.moduleSpecifier === undefined) {
+    return true;
+  }
+  const specifier = (node.moduleSpecifier as ts.StringLiteral).text;
+  return (
+    NODE_MODULES.includes(specifier) ||
+    (specifier.startsWith("./") &&
+      GENERATOR_FILES.includes(join(dirname(file), specifier)))
+  );
+}
+
+function forbiddenImports(file: string, text: string): string[] {
+  const source = ts.createSourceFile(
+    file,
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.JS,
+  );
+  function visit(node: ts.Node): string[] {
+    const isForbidden =
+      ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
+        ? !isAllowedImport(file, node)
+        : (ts.isCallExpression(node) &&
+            node.getFirstToken(source)?.kind === ts.SyntaxKind.ImportKeyword) ||
+          ((ts.isIdentifier(node) || ts.isStringLiteralLike(node)) &&
+            MODULE_LOADERS.includes(node.text));
+    return isForbidden
+      ? [node.getText(source)]
+      : node.getChildren(source).flatMap(visit);
+  }
+  return visit(source);
+}
 
 describe("WP-010 types generated from the committed contract", () => {
   let project: string;
@@ -107,19 +159,45 @@ describe("WP-010 types generated from the committed contract", () => {
   });
 
   it("wp010_the_generator_and_its_modules_import_only_node", () => {
-    const files = [
-      "scripts/generate-api-types.mjs",
-      ...readdirSync(join(repoRoot, "scripts/api-types"))
-        .filter((name) => name.endsWith(".mjs"))
-        .map((name) => `scripts/api-types/${name}`),
-    ];
-    expect(files.length).toBeGreaterThan(4);
-    for (const file of files) {
+    expect(GENERATOR_FILES.length).toBeGreaterThan(4);
+    for (const file of GENERATOR_FILES) {
       const source = readFileSync(join(repoRoot, file), "utf8");
-      const imports = [...source.matchAll(/\bfrom "([^"]+)"/g)];
-      for (const [, specifier] of imports) {
-        expect(specifier, file).toMatch(/^(?:node:|\.\/)/);
-      }
+      expect(forbiddenImports(file, source), file).toEqual([]);
     }
+  });
+
+  it.each([
+    'import "node:fs";',
+    'import "some-package";',
+    'import { spawn } from "node:child_process";',
+    'import { readFileSync } from "fs";',
+    'import { readFileSync } from "node:fs/promises";',
+    'import type { A } from "some-package";',
+    'import * as all from "some-package";',
+    'import { a } from "./missing.mjs";',
+    'import { a } from "../check-lockfiles.mjs";',
+    'export { a } from "some-package";',
+    'export * from "some-package";',
+    'await import("node:fs");',
+    'await import("./layout.mjs");',
+    "await import(name);",
+    'await import.defer("./layout.mjs");',
+    'require("node:fs");',
+    "const load = require;",
+    'import { createRequire } from "node:module";',
+    'process.getBuiltinModule("child_process");',
+    'process["getBuiltinModule"]("child_process");',
+  ])("wp008_the_import_test_refuses %s", (source) => {
+    expect(forbiddenImports("scripts/api-types/a.mjs", source)).toHaveLength(1);
+  });
+
+  it.each([
+    'import { readFileSync } from "node:fs";',
+    'import { parseArgs } from "node:util";',
+    'import { at } from "./reading.mjs";',
+    'export { at } from "./reading.mjs";',
+    "export const name = import.meta.url;",
+  ])("wp008_the_import_test_accepts %s", (source) => {
+    expect(forbiddenImports("scripts/api-types/a.mjs", source)).toEqual([]);
   });
 });
