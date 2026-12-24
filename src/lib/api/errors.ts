@@ -2,13 +2,13 @@ import type { Middleware } from "openapi-fetch";
 
 const ERROR_CODE = /^[A-Z][A-Z0-9_]*$/;
 
-type Call = { request: Request; schemaPath: string };
+export type Call = { method: string; schemaPath: string };
 
 export class ApiCallError extends Error {
   override readonly name = "ApiCallError";
 
-  constructor({ request, schemaPath }: Call, problem: string) {
-    super(`${request.method} ${schemaPath} ${problem}`);
+  constructor({ method, schemaPath }: Call, problem: string) {
+    super(`${method} ${schemaPath} ${problem}`);
   }
 }
 
@@ -36,37 +36,39 @@ function isJson(body: ArrayBuffer): boolean {
   }
 }
 
-async function readBody(call: Call, response: Response): Promise<ArrayBuffer> {
-  try {
-    return await response.arrayBuffer();
-  } catch (error) {
-    throw call.request.signal.aborted
-      ? call.request.signal.reason
-      : incompleteResponse(call, error);
+export function errorsWithoutResponseText(call: Call): Middleware {
+  async function readBody(
+    response: Response,
+    signal: AbortSignal,
+  ): Promise<ArrayBuffer> {
+    try {
+      return await response.arrayBuffer();
+    } catch (error) {
+      throw signal.aborted ? signal.reason : incompleteResponse(call, error);
+    }
   }
-}
 
-export const errorsWithoutResponseText: Middleware = {
-  onError({ request, schemaPath, error }) {
-    return request.signal.aborted
-      ? undefined
-      : incompleteResponse({ request, schemaPath }, error);
-  },
-  async onResponse({ request, schemaPath, response, options }) {
-    const isStream = response.ok && options.parseAs === "stream";
-    if (response.body === null || isStream) {
-      return undefined;
-    }
-    const call = { request, schemaPath };
-    const body = await readBody(call, response);
-    const isEmptySuccess = response.ok && body.byteLength === 0;
-    const needsJson = !response.ok || options.parseAs === "json";
-    if (needsJson && !isEmptySuccess && !isJson(body)) {
-      throw new ApiCallError(
-        call,
-        `answered ${response.status} with a body that is not JSON`,
-      );
-    }
-    return new Response(body, response);
-  },
-};
+  return {
+    onError({ request, error }) {
+      return request.signal.aborted
+        ? undefined
+        : incompleteResponse(call, error);
+    },
+    async onResponse({ request, response, options }) {
+      if (response.body === null) {
+        return undefined;
+      }
+      const body = await readBody(response, request.signal);
+      const isEmptySuccess = response.ok && body.byteLength === 0;
+      const needsJson = !response.ok || options.parseAs === "json";
+      if (needsJson && !isEmptySuccess && !isJson(body)) {
+        throw new ApiCallError(
+          call,
+          `answered ${response.status} with a body that is not JSON`,
+        );
+      }
+      const { status, headers } = response;
+      return new Response(body, { status, headers });
+    },
+  };
+}

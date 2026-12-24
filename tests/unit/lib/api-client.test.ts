@@ -13,6 +13,12 @@ vi.mock("next/headers", () => ({ headers: () => Promise.resolve(incoming) }));
 
 const NOTE_TEXT = "猫 is cat";
 
+type UncheckedCall = (path: string, init?: unknown) => Promise<unknown>;
+
+function uncheckedGet(): UncheckedCall {
+  return apiClient().GET as UncheckedCall;
+}
+
 async function failureOf(call: Promise<unknown>): Promise<Error> {
   const outcome = await call.then(
     () => undefined,
@@ -42,6 +48,7 @@ beforeEach(async () => {
 afterEach(async () => {
   incoming.delete("cookie");
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   await api.close();
 });
 
@@ -75,6 +82,107 @@ describe("WP-010 one openapi-fetch client on the server", () => {
     },
   );
 
+  it.each([
+    "\u00a0__Host-session=evil; __Host-session=good",
+    "__Host-session=good; \u00a0__Host-session=evil",
+    "__Host-session-old=evil; __Host-session=good",
+    "__Host-session =evil;\t __Host-session=good",
+  ])("wp010_only_the_exact_session_name_is_forwarded %j", async (cookie) => {
+    incoming.set("cookie", cookie);
+    await apiClient().GET("/api/v1/healthz");
+    expect(api.requests[0]?.headers.cookie).toBe("__Host-session=good");
+  });
+
+  it.each([
+    "\u00a0__Host-session=evil",
+    "__Host-session=one; __Host-session=two",
+    "__Host-session=same; __Host-session=same",
+  ])("wp010_a_forged_or_repeated_session_is_not_sent %j", async (cookie) => {
+    incoming.set("cookie", cookie);
+    await apiClient().GET("/api/v1/healthz");
+    expect(api.requests).toHaveLength(1);
+    expect(api.requests[0]?.headers).not.toHaveProperty("cookie");
+  });
+
+  it("wp010_a_call_cannot_choose_its_origin_transport_or_redirects", async () => {
+    incoming.set("cookie", "__Host-session=good");
+    const other = await startApi();
+    api.answerWith((_request, response) => {
+      response.writeHead(307, { location: other.url }).end();
+    });
+    const fetch = vi.fn();
+    const onRequest = vi.fn();
+    await failureOf(
+      uncheckedGet()("/api/v1/healthz", {
+        baseUrl: other.url,
+        fetch,
+        Request: fetch,
+        middleware: [{ onRequest }],
+        redirect: "follow",
+      }),
+    );
+    expect(api.requests).toHaveLength(1);
+    expect(other.requests).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(onRequest).not.toHaveBeenCalled();
+    await other.close();
+  });
+
+  it("wp010_a_path_that_leads_to_another_origin_is_refused", async () => {
+    incoming.set("cookie", "__Host-session=good");
+    vi.stubEnv("MYJCARD_API_INTERNAL_URL", api.url.slice(0, -1));
+    const error = await failureOf(
+      uncheckedGet()(`${api.url.slice(-1)}/api/v1/healthz`),
+    );
+    expect(error.name).toBe("ApiCallError");
+    expect(error.message).toContain("leaves the API origin");
+    expect(api.requests).toEqual([]);
+  });
+
+  it("wp010_the_types_refuse_the_options_that_the_client_fixes", () => {
+    const { GET } = apiClient();
+    const calls = [
+      // @ts-expect-error the origin is fixed
+      () => GET("/api/v1/healthz", { baseUrl: "http://other.test" }),
+      // @ts-expect-error the transport is fixed
+      () => GET("/api/v1/healthz", { fetch: globalThis.fetch }),
+      // @ts-expect-error redirects are refused
+      () => GET("/api/v1/healthz", { redirect: "follow" }),
+      // @ts-expect-error streams are refused
+      () => GET("/api/v1/healthz", { parseAs: "stream" }),
+    ];
+    expect(calls).toHaveLength(4);
+  });
+
+  it.each([".", "..", ["..", "a"], ["a", "."], [["a"], [".."]]])(
+    "wp010_a_path_value_that_changes_the_path_is_refused %j",
+    async (id) => {
+      const error = await failureOf(
+        uncheckedGet()("/api/v1/decks/{id}/stats", {
+          params: { path: { id } },
+        }),
+      );
+      expect(error.message).toBe(
+        "GET /api/v1/decks/{id}/stats has a path value that changes the path",
+      );
+      expect(api.requests).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["...", "..."],
+    ["a..b", "a..b"],
+    ["../x", "..%2Fx"],
+    ["%2e%2e", "%252e%252e"],
+    [["a", "b"], "a,b"],
+    [7, "7"],
+  ])("wp010_other_path_values_stay_one_segment %j", async (id, segment) => {
+    await uncheckedGet()("/api/v1/decks/{id}/stats", {
+      params: { path: { id } },
+    });
+    expect(api.requests[0]?.url).toBe(`/api/v1/decks/${segment}/stats`);
+  });
+
   it("wp010_server_follows_no_redirect_out_of_the_api", async () => {
     const other = await startApi();
     api.answerWith((_request, response) => {
@@ -101,9 +209,14 @@ describe("WP-010 one openapi-fetch client on the server", () => {
     );
   });
 
-  it("wp010_an_empty_success_has_no_data", async () => {
+  it.each([
+    [204, {}],
+    [200, {}],
+    [200, { "content-length": "0" }],
+    [202, { "transfer-encoding": "chunked" }],
+  ])("wp010_an_empty_%d_has_no_data %j", async (status, headers) => {
     api.answerWith((_request, response) => {
-      response.writeHead(204).end();
+      response.writeHead(status, headers).end();
     });
     const { data, error } = await apiClient().GET("/api/v1/healthz");
     expect([data, error]).toEqual([undefined, undefined]);
@@ -115,14 +228,75 @@ describe("WP-010 one openapi-fetch client on the server", () => {
     });
     const text = await apiClient().GET("/api/v1/healthz", { parseAs: "text" });
     expect(text.data).toBe("plain");
-    const stream = await apiClient().GET("/api/v1/healthz", {
-      parseAs: "stream",
-    });
-    expect(await new Response(stream.data).text()).toBe("plain");
   });
 });
 
 describe("WP-010 a failed call reveals no response text", () => {
+  it("wp010_a_stream_is_refused_before_the_call", async () => {
+    const error = await failureOf(
+      uncheckedGet()("/api/v1/healthz", { parseAs: "stream" }),
+    );
+    expect(error.message).toBe(
+      "GET /api/v1/healthz cannot be read as a stream",
+    );
+    expect(api.requests).toEqual([]);
+  });
+
+  it("wp010_a_502_page_is_no_error_value_when_text_is_expected", async () => {
+    api.answerWith((_request, response) => {
+      response.writeHead(502).end(`<html>${NOTE_TEXT}</html>`);
+    });
+    const error = await failureOf(
+      apiClient().GET("/api/v1/healthz", { parseAs: "text" }),
+    );
+    expect(error.message).toBe(
+      "GET /api/v1/healthz answered 502 with a body that is not JSON",
+    );
+    expect(everythingLogged(error)).not.toMatch(/猫|cat|html/);
+  });
+
+  it.each([
+    ["a header", { headers: { "x-csrf-token": "cat\nis" } }],
+    ["a header parameter", { params: { header: { "x-csrf": "cat\nis" } } }],
+    ["a query", { params: { query: { q: [{ cat: "cat" }] } } }],
+    ["a path value", { params: { path: { id: "cat\ud800" } } }],
+    ["a body", { body: { cat: 1n } }],
+  ])("wp010_a_call_that_cannot_be_built_hides_%s", async (_name, init) => {
+    const error = await failureOf(uncheckedGet()("/api/v1/decks/{id}", init));
+    expect(error.name).toBe("ApiCallError");
+    expect(error.message).toBe("GET /api/v1/decks/{id} could not be built");
+    expect(everythingLogged(error)).not.toContain("cat\\n");
+    expect(everythingLogged(error)).not.toMatch(/\bcat\b/);
+    expect(api.requests).toEqual([]);
+  });
+
+  it.each([
+    [NOTE_TEXT, ""],
+    [`ECONNREFUSED ${NOTE_TEXT}`, ""],
+    [`${NOTE_TEXT} ECONNREFUSED`, ""],
+    ["ECONNREFUSED\n", ""],
+    ["econnrefused", ""],
+    [7, ""],
+    ["UND_ERR_SOCKET", ": UND_ERR_SOCKET"],
+  ])("wp010_only_a_plain_error_code_is_kept %j", async (code, suffix) => {
+    const cause = Object.assign(new Error("refused"), { code });
+    vi.stubGlobal("fetch", () =>
+      Promise.reject(new TypeError("fetch failed", { cause })),
+    );
+    const error = await failureOf(apiClient().GET("/api/v1/healthz"));
+    expect(error.message).toBe(
+      `GET /api/v1/healthz got no complete response${suffix}`,
+    );
+  });
+
+  it("wp010_errors_of_next_headers_reach_next_unchanged", async () => {
+    const bailout = Object.assign(new Error("dynamic"), { digest: "BAILOUT" });
+    vi.spyOn(incoming, "get").mockImplementationOnce(() => {
+      throw bailout;
+    });
+    await expect(apiClient().GET("/api/v1/healthz")).rejects.toBe(bailout);
+  });
+
   it.each([
     [200, NOTE_TEXT],
     [200, `{"front":"${NOTE_TEXT}`],

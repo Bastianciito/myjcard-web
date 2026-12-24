@@ -59,8 +59,9 @@ The server sends `traceparent` only to the origin in `MYJCARD_API_INTERNAL_URL`.
 const { data, error } = await apiClient().GET("/api/v1/healthz");
 ```
 
-- Paths are those of the contract and already start with `/api/v1`. The server calls `MYJCARD_API_INTERNAL_URL`, forwards only the session cookie and follows no redirect; the browser calls its own origin.
-- An answer with an error status returns the problem in `error`. A failed connection or a body that is not JSON throws an `ApiCallError`, which names the call and the status or error code but never quotes the response, so no card content reaches a log or a span.
+- Paths are those of the contract and already start with `/api/v1`. The server calls `MYJCARD_API_INTERNAL_URL` and forwards only the session cookie; the browser calls its own origin. Neither follows a redirect, and a call cannot change its origin.
+- An answer with an error status returns the problem in `error`. A call that cannot be built, a failed connection or a body that is not JSON throws an `ApiCallError`, which names the call and the status or error code but never quotes the response or a parameter, so no card content reaches a log or a span.
+- `parseAs: "stream"` is refused, because an error in the middle of a stream quotes the response.
 
 ## Recipes
 

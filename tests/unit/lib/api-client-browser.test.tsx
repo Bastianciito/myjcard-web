@@ -30,6 +30,16 @@ describe("WP-010 one openapi-fetch client in the browser", () => {
     ]);
   });
 
+  it("wp010_browser_refuses_redirects_and_other_origins", async () => {
+    const fetch = stubFetch('{"status":"ok"}');
+    await apiClient().GET("/api/v1/healthz");
+    expect(fetch.mock.calls[0]?.[0].redirect).toBe("error");
+    await expect(
+      apiClient().GET("0/api/v1/healthz" as "/api/v1/healthz"),
+    ).rejects.toThrow("leaves the API origin");
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it("wp010_browser_errors_hold_no_response_text", async () => {
     stubFetch("猫 is cat");
     await expect(apiClient().GET("/api/v1/healthz")).rejects.toThrow(
