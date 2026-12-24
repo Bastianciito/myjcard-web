@@ -53,7 +53,19 @@ The server sends `traceparent` only to the origin in `MYJCARD_API_INTERNAL_URL`.
 1. Copy `openapi.json` from the chosen commit or release of `myjcard-api` over `openapi/openapi.json`, and name that commit or release in the commit message.
 2. Run `pnpm gen:api` and commit both files. `just check` fails while the types do not match the contract.
 
-`scripts/generate-api-types.mjs` writes those types with Node alone. It knows the parts of OpenAPI that a FastAPI application normally uses, and refuses any other with the place in the document, without writing anything. When the contract starts to use a new part, add it to `scripts/api-types` with a test.
+`scripts/generate-api-types.mjs` writes those types with Node alone. It knows the parts of OpenAPI that `myjcard-api` uses, and refuses any other with the place in the document, without writing anything. When the contract starts to use a new part, add it to `scripts/api-types` with a test.
+
+It refuses FastAPI's default 422 answer (`HTTPValidationError`), which FastAPI adds to every route with parameters or a body, because a field of its schema has no type. Such a route must declare `Problem` for 422 in `myjcard-api`.
+
+A field with a default, which the contract does not list as required, is typed by who uses its component, directly or through other components:
+
+| Used by                                 | The field is | Because                                                                      |
+| --------------------------------------- | ------------ | ---------------------------------------------------------------------------- |
+| Requests only                           | optional     | The API fills it in                                                          |
+| Responses only                          | required     | The API always sends it, unless a route excludes unset or default fields     |
+| Requests and responses, or no operation | optional     | One type serves both sides, so the code that reads it checks for `undefined` |
+
+For exact types on both sides, use two models in `myjcard-api`, one for the request and one for the response. The field that a `discriminator` reads is always required, because the API needs it to choose the alternative.
 
 `apiClient()` from `@/lib/api/client` is the only way to call the API, in Server and Client Components:
 
