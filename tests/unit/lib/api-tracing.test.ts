@@ -156,6 +156,31 @@ describe("WP-010 traces from web to api", () => {
     expect(exported).toContain("ApiCallError");
     expect(exported).not.toMatch(/猫|is cat/);
   });
+
+  it.each(["猫", "why? cat", "cat (is) cat"])(
+    "wp010_no_span_quotes_the_reason_phrase %j",
+    async (reason) => {
+      api.answerWith((_request, response) => {
+        const phrase = Buffer.from(reason).toString("latin1");
+        response.socket?.end(
+          Buffer.from(
+            `HTTP/1.1 500 ${phrase}\r\ncontent-length: 2\r\n\r\n{}`,
+            "latin1",
+          ),
+        );
+      });
+      const { response } = await inPageSpan(() =>
+        apiClient().GET("/api/v1/healthz"),
+      );
+      expect(response.status).toBe(500);
+      const spans = await exportedSpans(2);
+      const call = spans.find(({ name }) => name.startsWith("fetch"));
+      expect(call?.status.message).toBe("Status: 500");
+      expect(Buffer.concat(receiver.bodies).toString("utf8")).not.toMatch(
+        /cat|猫|ç\u008c/,
+      );
+    },
+  );
 });
 
 describe("WP-010 origins that receive the trace context", () => {

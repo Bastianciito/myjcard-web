@@ -28,6 +28,7 @@ type Attributes = ReadableSpan["attributes"];
 type Writable<T> = { -readonly [Key in keyof T]: T[Key] };
 
 const QUERY_ATTRIBUTE = "url.query";
+const REASON_PHRASE = /^(Status: \d+) .*$/s;
 
 function withoutQuery<T>(value: T): T | string {
   return typeof value === "string" ? value.replace(/\?.*$/s, "") : value;
@@ -47,12 +48,12 @@ function attributesWithoutQueries(attributes: Attributes): Attributes {
   ) as Attributes;
 }
 
-function removeQueries(span: Writable<ReadableSpan>): void {
+function redactSpan(span: Writable<ReadableSpan>): void {
   span.name = withoutQuery(span.name);
   span.attributes = attributesWithoutQueries(span.attributes);
   span.status = {
     ...span.status,
-    message: withoutQuery(span.status.message),
+    message: withoutQuery(span.status.message)?.replace(REASON_PHRASE, "$1"),
   };
   span.events = span.events.map((event) => ({
     ...event,
@@ -65,9 +66,9 @@ function removeQueries(span: Writable<ReadableSpan>): void {
   }));
 }
 
-export const queryRemovingSpanProcessor: SpanProcessor = {
+export const redactingSpanProcessor: SpanProcessor = {
   onStart: () => undefined,
-  onEnd: removeQueries,
+  onEnd: redactSpan,
   forceFlush: () => Promise.resolve(),
   shutdown: () => Promise.resolve(),
 };
