@@ -325,6 +325,11 @@ describe("WP-008 a field with a default", () => {
     expect(isRequired(operation, schemas)).toBe(false);
   });
 
+  it("wp008_is_required_in_a_response_without_a_component", () => {
+    const types = generateApiTypes(contract(received(model())));
+    expect(types).toContain("{\n              filled: string;");
+  });
+
   it("wp008_the_other_methods_and_paths_count_too", () => {
     const answers = { responses: { 204: {} } };
     const types = generateApiTypes(
@@ -489,6 +494,28 @@ describe("WP-010 the generator refuses what it does not know", () => {
       expect(refusal(contract({}, good))).toBe("accepted");
     },
   );
+
+  it("wp008_the_default_422_of_fastapi_is_refused", () => {
+    const schemas = {
+      HTTPValidationError: {
+        type: "object",
+        properties: {
+          detail: {
+            type: "array",
+            items: { $ref: "#/components/schemas/ValidationError" },
+          },
+        },
+      },
+      ValidationError: {
+        type: "object",
+        properties: { msg: TEXT, input: { title: "Input" } },
+        required: ["msg"],
+      },
+    };
+    expect(refusal(contract({}, schemas))).toBe(
+      '"#/components/schemas/ValidationError/properties/input": the schema does not say its type',
+    );
+  });
 
   it("wp010_a_discriminator_that_may_be_absent_is_refused", () => {
     const absent = { ...variant({ const: "a" }), required: [] };
