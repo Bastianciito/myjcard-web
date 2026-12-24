@@ -53,11 +53,22 @@ Any `OTEL_SDK_DISABLED` value other than `true` leaves tracing on. Spans go to `
 | `just image`       | Builds `myjcard-web:local`                                                                     |
 | `just image-check` | Builds the image and runs it read-only as `node`, checking the home page and its CSP nonce     |
 
-`just check` fails if `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or a Bun lockfile appears, and if any comment reaches the code or configuration: the local eslint rule `local/no-comments` accepts only a one-line `// eslint-disable-next-line <rule> -- <reason>` (never naming `local/no-comments`), `// @ts-expect-error <reason>` and the shebang. `just lint` also runs `eslint --config eslint.comments.config.mjs --no-inline-config .`, which runs only `local/no-comments` over the same files and ignores every inline ESLint directive, so no `eslint-disable` comment can switch the rule off.
+`just check` fails if `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or a Bun lockfile appears, and if any comment reaches the code or configuration. The shared `no-comments` hook of [`myjcard-ci`](https://github.com/Bastianciito/myjcard-ci) checks configuration, scripts and styles, and its `no-private-files` hook refuses agent guides and internal documents. For JavaScript and TypeScript, the local eslint rule `local/no-comments` accepts only a one-line `// eslint-disable-next-line <rule> -- <reason>` (never naming `local/no-comments`), `// @ts-expect-error <reason>` and the shebang. `just lint` also runs `eslint --config eslint.comments.config.mjs --no-inline-config .`, which runs only `local/no-comments` over the same files and ignores every inline ESLint directive, so no `eslint-disable` comment can switch the rule off.
 
 The local eslint rule `local/no-logger-interpolation` bans printf-style arguments in logger calls, because redaction works by field name: write `logger.info("deck.opened")` or `logger.info({ extra: { count } }, "deck.opened")`, never `logger.info("deck %s", name)`. To log an error with a constant event, write `logger.error({ err: error }, EVENT)`: the rule rejects `logger.error(error, EVENT)` when it cannot see that `error` is not a message.
 
 The image runs with a read-only root filesystem and no `tmpfs`: image optimisation is off (media comes from `/api/v1/media`), `sharp` is left out of the standalone output and the proxy answers `/_next/image` with 404. The runtime image has no `npm`, `apt`, `dpkg` or `su` and no setuid bit, setgid bit or file capability; the package database in `/var/lib/dpkg` stays because image scanners read it. The Docker image installs pnpm only after checking the tarball against the `sha512` in `packageManager`.
+
+## Continuous integration and releases
+
+The workflows call the shared ones of `myjcard-ci`, pinned by commit:
+
+- **`ci.yml`** runs on every pull request: the gate of the repository, which includes `just check`, and the build, test and scan of the image.
+- **`release.yml`** runs on `main`, every week and by hand. `release-please` keeps a release pull request open; merging it publishes the signed image with that version. The weekly run also scans the published image.
+
+A commit of type `feat`, `fix`, `deps`, `perf`, `refactor`, `revert` or `build` causes a release. The types `ci`, `docs`, `style`, `test` and `chore` do not, so never use them for a change of the image.
+
+Dependabot proposes updates every week. A new Node.js version in the `Dockerfile` also needs the same version in `.nvmrc`, by hand: a test fails until both match.
 
 ## Contributing
 
