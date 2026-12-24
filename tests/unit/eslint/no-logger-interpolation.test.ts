@@ -153,8 +153,16 @@ describe("WP-007 local eslint rule no-logger-interpolation", () => {
         "computed_keys",
         'const { [key]: out } = source; out.info("text", value); logger["child"]("text", value);',
       ),
+      valid(
+        "functions_that_end_in_log",
+        'const { error } = useAuditLog(); error("a", b); const res = await fetchLog(id); res.error("a", b); tools.openLog().info("a", b); log("x").info("a", b);',
+      ),
     ],
     invalid: [
+      invalid(
+        "a_logger_from_a_hook",
+        'const { info } = useLogger(); info("deck %s", name);',
+      ),
       invalid("a_called_method", 'logger.info.call(logger, "deck %s", name);'),
       invalid("a_called_method_with_spread", "logger.info.call(...values);"),
       invalid(

@@ -9,6 +9,7 @@ const LEVEL_METHODS = new Set([
 ]);
 const LOGGER_NAME =
   /^_*log(?:ger)?$|[a-z\d_]Log(?:ger)?$|_log(?:ger)?$|^(?:\w*_)?LOG(?:GER)?$/;
+const FACTORY_NAME = /Logger$/;
 const LOGGER_TYPES = new Set(["Logger", "BaseLogger"]);
 const TRANSPARENT_NODES = new Map([
   ["AwaitExpression", "argument"],
@@ -50,6 +51,10 @@ export function propertyName({ computed, property }) {
 
 function isLoggerName(name) {
   return name !== undefined && LOGGER_NAME.test(name);
+}
+
+function isFactoryName(name) {
+  return name === "pino" || (name !== undefined && FACTORY_NAME.test(name));
 }
 
 function isLevelName(name) {
@@ -237,11 +242,10 @@ function isLoggerCall(callee, context) {
     const name = propertyName(node);
     return name === "child"
       ? isLogger(node.object, context)
-      : name === "pino" || isLoggerName(name);
+      : isFactoryName(name);
   }
   return (
-    node.type === "Identifier" &&
-    namesOf(node, context).some((name) => name === "pino" || isLoggerName(name))
+    node.type === "Identifier" && namesOf(node, context).some(isFactoryName)
   );
 }
 
