@@ -3,6 +3,26 @@ import type {
   SpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
 
+import { apiInternalUrl, hasApiInternalUrl, type Env } from "@/lib/env";
+
+type TracePropagation = {
+  propagateContextUrls: RegExp[];
+  dontPropagateContextUrls: RegExp[];
+};
+
+const EVERY_URL = /^/;
+
+export function propagateOnlyToApi(env: Env): TracePropagation {
+  if (!hasApiInternalUrl(env)) {
+    return { propagateContextUrls: [], dontPropagateContextUrls: [EVERY_URL] };
+  }
+  const apiUrl = RegExp.escape(`${apiInternalUrl(env)}/`);
+  return {
+    propagateContextUrls: [new RegExp(`^${apiUrl}`)],
+    dontPropagateContextUrls: [new RegExp(`^(?!${apiUrl})`)],
+  };
+}
+
 type Attributes = ReadableSpan["attributes"];
 
 type Writable<T> = { -readonly [Key in keyof T]: T[Key] };
