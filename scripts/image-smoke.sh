@@ -92,7 +92,7 @@ capability_scan='
 
 run_capability_container() {
   docker run --detach --name "$capability_name" --user 0 --network none \
-    --cap-drop ALL --cap-add DAC_READ_SEARCH --cap-add SETFCAP \
+    --cap-drop ALL --cap-add DAC_OVERRIDE --cap-add SETFCAP \
     --security-opt "no-new-privileges:true" \
     --entrypoint sleep "$image" 300 >/dev/null
 }
