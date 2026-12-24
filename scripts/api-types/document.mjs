@@ -89,11 +89,43 @@ function readSchemas(document) {
   );
 }
 
+function reachedFrom(roots, references) {
+  const reached = new Set(roots);
+  for (const name of reached) {
+    references.get(name).forEach((next) => reached.add(next));
+  }
+  return reached;
+}
+
+function withChoosersRequired(name, { schemas, choosers }) {
+  const schema = schemas[name];
+  const chosenBy = choosers
+    .filter((chooser) => chooser.name === name)
+    .map(({ property }) => property);
+  return chosenBy.length === 0
+    ? schema
+    : { ...schema, required: [...(schema.required ?? []), ...chosenBy] };
+}
+
 function componentsType(context) {
   const place = `${ROOT}/components/schemas`;
-  const schemas = Object.entries(context.schemas).map(([name, schema]) => ({
+  const names = Object.keys(context.schemas);
+  const references = new Map(names.map((name) => [name, new Set()]));
+  for (const name of names) {
+    schemaType(context.schemas[name], at(place, name), {
+      ...context,
+      references: references.get(name),
+    });
+  }
+  const requested = reachedFrom(context.requested, references);
+  const received = reachedFrom(context.received, references);
+  const schemas = names.map((name) => ({
     key: keyText(name),
-    type: schemaType(schema, at(place, name), context),
+    type: schemaType(withChoosersRequired(name, context), at(place, name), {
+      ...context,
+      references: new Set(),
+      isReceived: received.has(name) && !requested.has(name),
+    }),
   }));
   return objectOrEmpty([{ key: "schemas", type: objectOrEmpty(schemas) }]);
 }
@@ -109,7 +141,12 @@ export function generateApiTypes(contract) {
   if (!OPENAPI_VERSION.test(readRequired(document, "openapi", ROOT))) {
     refuse(at(ROOT, "openapi"), "expected OpenAPI 3.1");
   }
-  const context = { schemas: readSchemas(document), areDefaultsFilled: true };
+  const context = {
+    schemas: readSchemas(document),
+    choosers: [],
+    requested: new Set(),
+    received: new Set(),
+  };
   return printInterfaces([
     { name: "paths", type: pathsType(document, context) },
     { name: "components", type: componentsType(context) },

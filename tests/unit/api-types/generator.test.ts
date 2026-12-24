@@ -62,11 +62,14 @@ const OTHER = { $ref: "#/components/schemas/Other" };
 const OTHER_TYPE = 'components["schemas"]["Other"]';
 
 describe("WP-010 the generator covers what FastAPI writes", () => {
-  it("wp010_the_types_of_a_wide_fastapi_contract_are_stable", () => {
-    expect(generateApiTypes(read("fastapi.openapi.json"))).toBe(
-      read("fastapi.schema.ts"),
-    );
-  });
+  it.each(["fastapi", "defaults"])(
+    "wp010_the_types_of_a_wide_fastapi_contract_are_stable %s",
+    (name) => {
+      expect(generateApiTypes(read(`${name}.openapi.json`))).toBe(
+        read(`${name}.schema.ts`),
+      );
+    },
+  );
 
   it.each([
     [{ type: "string", format: "uuid", maxLength: 3 }, "string"],
@@ -116,7 +119,7 @@ describe("WP-010 the generator covers what FastAPI writes", () => {
         },
         required: ["a"],
       },
-      "{\n      a: string;\n      b?: string;\n      c: string;\n      readonly d?: string;\n    }",
+      "{\n      a: string;\n      b?: string;\n      c?: string;\n      readonly d?: string;\n    }",
     ],
   ])("wp010_schema %j", (schema, expected) => {
     expect(schemaText(schema)).toBe(expected);
@@ -214,6 +217,158 @@ describe("WP-010 the generator covers what FastAPI writes", () => {
     expect(source).toBeDefined();
     expect(program.getSyntacticDiagnostics(source)).toEqual([]);
     expect(program.getSemanticDiagnostics(source)).toEqual([]);
+  });
+});
+
+describe("WP-008 a field with a default", () => {
+  const link = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+  const json = (schema: Json) => ({ "application/json": { schema } });
+  const sent = (schema: Json) => ({ requestBody: { content: json(schema) } });
+  const received = (schema: Json) => ({
+    responses: { 200: { content: json(schema) } },
+  });
+  const filled = { type: "string", default: "x" };
+  const model = (properties: Json = {}) => ({
+    type: "object",
+    properties: { filled, ...properties },
+  });
+  const Tested = model();
+  const holder = (schema: Json) => model({ inner: schema });
+
+  function isRequired(operation: Json, schemas: Json = {}): boolean {
+    const types = generateApiTypes(contract(operation, { ...schemas, Tested }));
+    const start = types.indexOf("    Tested: {");
+    const [, mark] = /^\s+filled(\??): string;/m.exec(types.slice(start)) ?? [];
+    expect(mark).toBeDefined();
+    return mark === "";
+  }
+
+  it.each<[string, Json, Json]>([
+    ["directly", received(link("Tested")), {}],
+    ["in a list", received({ type: "array", items: link("Tested") }), {}],
+    [
+      "in a header",
+      { responses: { 200: { headers: { A: { schema: link("Tested") } } } } },
+      {},
+    ],
+    [
+      "through two components",
+      received(link("A")),
+      { A: holder(link("B")), B: { anyOf: [link("Tested"), TEXT] } },
+    ],
+    [
+      "through a component that uses itself",
+      received(link("A")),
+      { A: model({ again: link("A"), inner: link("Tested") }) },
+    ],
+    [
+      "through a chosen alternative",
+      received(link("A")),
+      {
+        A: {
+          oneOf: [link("B")],
+          discriminator: {
+            propertyName: "kind",
+            mapping: { b: "#/components/schemas/B" },
+          },
+        },
+        B: model({ kind: { const: "b", default: "b" }, inner: link("Tested") }),
+      },
+    ],
+    [
+      "while a request uses its holder's neighbour",
+      { ...sent(link("A")), ...received(link("B")) },
+      { A: model(), B: holder(link("Tested")) },
+    ],
+  ])("wp008_is_required_when_only_a_response_uses_it %s", (_name, op, all) => {
+    expect(isRequired(op, all)).toBe(true);
+  });
+
+  it.each<[string, Json, Json]>([
+    ["only a request", sent(link("Tested")), {}],
+    ["a request in a list", sent({ type: "array", items: link("Tested") }), {}],
+    [
+      "a parameter",
+      {
+        parameters: [ID, { in: "query", name: "q", schema: link("Tested") }],
+      },
+      {},
+    ],
+    [
+      "a request through another component",
+      sent(link("A")),
+      { A: holder(link("Tested")) },
+    ],
+    [
+      "a request and a response",
+      { ...sent(link("Tested")), ...received(link("Tested")) },
+      {},
+    ],
+    [
+      "a request, and a response through another component",
+      { ...sent(link("Tested")), ...received(link("A")) },
+      { A: holder(link("Tested")) },
+    ],
+    [
+      "a response, and a request through another component",
+      { ...sent(link("A")), ...received(link("Tested")) },
+      { A: holder(link("Tested")) },
+    ],
+    [
+      "both through other components",
+      { ...sent(link("A")), ...received(link("B")) },
+      { A: holder(link("Tested")), B: holder(link("Tested")) },
+    ],
+    ["no operation", {}, {}],
+    ["a component that no operation uses", {}, { A: holder(link("Tested")) }],
+  ])("wp008_is_optional_when_used_by %s", (_name, operation, schemas) => {
+    expect(isRequired(operation, schemas)).toBe(false);
+  });
+
+  it("wp008_the_other_methods_and_paths_count_too", () => {
+    const answers = { responses: { 204: {} } };
+    const types = generateApiTypes(
+      contract(
+        {},
+        { Tested },
+        {
+          paths: {
+            "/a": { get: received(link("Tested")) },
+            "/b": { put: { ...answers, ...sent(link("Tested")) } },
+          },
+        },
+      ),
+    );
+    expect(types).toContain("Tested: {\n      filled?: string;");
+  });
+
+  it("wp008_a_field_that_chooses_an_alternative_is_always_required", () => {
+    const kind = { const: "a", default: "a" };
+    const inner = model({ kind });
+    const types = generateApiTypes(
+      contract(sent(link("Choice")), {
+        Choice: {
+          oneOf: [link("A")],
+          discriminator: {
+            propertyName: "kind",
+            mapping: { a: "#/components/schemas/A" },
+          },
+        },
+        A: model({ kind, inner }),
+      }),
+    );
+    expect(types).toContain(
+      [
+        "    A: {",
+        "      filled?: string;",
+        '      kind: "a";',
+        "      inner?: {",
+        "        filled?: string;",
+        '        kind?: "a";',
+        "      };",
+        "    };",
+      ].join("\n"),
+    );
   });
 });
 

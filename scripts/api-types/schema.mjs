@@ -102,6 +102,7 @@ function resolve(reference, place, context) {
   if (name === undefined || !Object.hasOwn(context.schemas, name)) {
     refuse(place, "must name a schema of #/components/schemas");
   }
+  context.references.add(name);
   return { name, schema: context.schemas[name] };
 }
 
@@ -184,6 +185,7 @@ function checkDiscriminator(schema, place, context) {
       const reference = readObject(item, at(list, index)).$ref;
       const target = resolve(reference, at(list, index), context);
       const targetPlace = at("#/components/schemas", target.name);
+      context.choosers.push({ name: target.name, property });
       return [reference, fixedValues(target.schema, property, targetPlace)];
     }),
   );
@@ -268,8 +270,7 @@ function propertyMembers(schema, place, context) {
   return Object.entries(properties).map(([name, property]) => {
     const propertyPlace = at(propertiesPlace, name);
     const type = schemaType(property, propertyPlace, context);
-    const isFilled =
-      context.areDefaultsFilled && Object.hasOwn(property, "default");
+    const isFilled = context.isReceived && Object.hasOwn(property, "default");
     return {
       key: keyText(name),
       isOptional: !required.includes(name) && !isFilled,

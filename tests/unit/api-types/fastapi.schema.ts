@@ -379,7 +379,7 @@ export interface components {
     DeckCreate: {
       name: string;
       parent_id?: string | null;
-      tags: string[];
+      tags?: string[];
     };
     DeckRead: {
       children: components["schemas"]["DeckRead"][];
