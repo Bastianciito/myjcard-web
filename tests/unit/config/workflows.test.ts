@@ -71,6 +71,18 @@ jobs:
     );
   });
 
+  it("wp007_every_workflow_uses_the_same_version_of_myjcard_ci", () => {
+    const pins = ["ci.yml", "release.yml"].flatMap((name) =>
+      [
+        ...repoFile(`.github/workflows/${name}`).matchAll(
+          /Bastianciito\/myjcard-ci\/\S+@([0-9a-f]{40} # \S+)$/gm,
+        ),
+      ].map((match) => match[1]),
+    );
+    expect(pins).toHaveLength(3);
+    expect(new Set(pins).size).toBe(1);
+  });
+
   it("wp007_the_image_check_of_the_workflows_is_executable", () => {
     expect(() =>
       accessSync(join(repoRoot, "scripts/image-smoke.sh"), constants.X_OK),
@@ -140,6 +152,15 @@ describe("WP-007 Dependabot", () => {
       text.startsWith(`package-ecosystem: ${name}\n`),
     );
     expect(entry).toMatch(/commit-message:\n +prefix: fix\n/);
+  });
+
+  it("wp007_the_workflows_of_myjcard_ci_are_updated_together", () => {
+    const entry = entries.find((text) =>
+      text.startsWith("package-ecosystem: github-actions\n"),
+    );
+    expect(entry).toContain(
+      'groups:\n      myjcard-ci:\n        patterns: ["Bastianciito/myjcard-ci*"]\n',
+    );
   });
 
   it("wp007_node_stays_on_its_major_version", () => {

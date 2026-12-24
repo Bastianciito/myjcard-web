@@ -46,6 +46,9 @@ updates:
     commit-message:
       prefix: ci
       include: scope
+    groups:
+      myjcard-ci:
+        patterns: ["Bastianciito/myjcard-ci*"]
 
   - package-ecosystem: pre-commit
     directory: /
