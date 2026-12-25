@@ -98,6 +98,13 @@ describe("WP-008 the logout call", () => {
     expect(await requests[1]?.text()).toBe("");
   });
 
+  it("wp008_a_204_whose_body_is_an_empty_stream_is_a_logout", async () => {
+    const asInChrome = new Response(null, { status: 204 });
+    Object.defineProperty(asInChrome, "body", { value: new ReadableStream() });
+    answerWith(access(), asInChrome);
+    expect(await logOut()).toBe(true);
+  });
+
   it("wp008_a_session_that_had_expired_is_logged_out", async () => {
     answerWith(problem(401, "unauthorized"));
     expect(await logOut()).toBe(true);

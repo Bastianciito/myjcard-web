@@ -68,7 +68,10 @@ export function errorsWithoutResponseText(call: Call): Middleware {
         );
       }
       const { status, headers } = response;
-      return new Response(body, { status, headers });
+      return new Response(body.byteLength === 0 ? null : body, {
+        status,
+        headers,
+      });
     },
   };
 }
