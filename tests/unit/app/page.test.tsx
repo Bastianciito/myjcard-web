@@ -6,24 +6,29 @@ import { messages } from "@/messages/es";
 const connection = vi.fn(async () => undefined);
 vi.mock("next/server", () => ({ connection }));
 
+vi.mock("@/lib/auth", () => ({
+  currentUsername: async () => "ana",
+  logOut: async () => true,
+}));
+
 const { default: HomePage } = await import("@/app/page");
 const { default: NotFound } = await import("@/app/not-found");
 const { default: RootLayout, metadata } = await import("@/app/layout");
 
 describe("AC6 home page uses the shadcn/ui Button and the Spanish catalogue", () => {
-  it("ac6_home_page_shows_spanish_copy_from_the_catalogue", () => {
-    render(<HomePage />);
+  it("ac6_home_page_shows_spanish_copy_from_the_catalogue", async () => {
+    render(await HomePage());
     expect(
       screen.getByRole("heading", { level: 1, name: messages.home.heading }),
     ).toBeDefined();
     expect(screen.getByText(messages.home.lead)).toBeDefined();
+    expect(screen.getByText("Has entrado como ana.")).toBeDefined();
   });
 
-  it("ac6_home_page_links_to_login_through_the_button", () => {
-    render(<HomePage />);
-    const link = screen.getByRole("link", { name: messages.home.signIn });
-    expect(link.getAttribute("href")).toBe("/login");
-    expect(link.dataset.slot).toBe("button");
+  it("ac6_home_page_offers_to_log_out_through_the_button", async () => {
+    render(await HomePage());
+    const button = screen.getByRole("button", { name: messages.home.signOut });
+    expect(button.dataset.slot).toBe("button");
   });
 
   it("ac6_not_found_page_has_spanish_copy_and_a_way_home", () => {
