@@ -17,28 +17,39 @@ function forwardedRequestHeader(
   return response.headers.get(`x-middleware-request-${name}`);
 }
 
+const SESSION = "__Host-session=abc";
+
+function requestWithSession(
+  path: string,
+  headers: Record<string, string> = {},
+): NextRequest {
+  return new NextRequest(`https://localhost:3000${path}`, {
+    headers: { cookie: SESSION, ...headers },
+  });
+}
+
 describe("AC9 proxy sets a per-request nonce CSP", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
   it("ac9_response_carries_the_csp_with_a_nonce", () => {
-    const response = proxy(new NextRequest("https://localhost:3000/"));
+    const response = proxy(requestWithSession("/"));
     const policy = response.headers.get("content-security-policy");
     expect(policy).toMatch(/^default-src 'self'; script-src 'self' 'nonce-/);
     expect(nonceOf(policy)).toBeDefined();
   });
 
   it("ac9_nonce_differs_between_requests", () => {
-    const first = proxy(new NextRequest("https://localhost:3000/"));
-    const second = proxy(new NextRequest("https://localhost:3000/"));
+    const first = proxy(requestWithSession("/"));
+    const second = proxy(requestWithSession("/"));
     expect(nonceOf(first.headers.get("content-security-policy"))).not.toBe(
       nonceOf(second.headers.get("content-security-policy")),
     );
   });
 
   it("ac9_request_forwards_the_same_nonce_and_policy_to_next", () => {
-    const response = proxy(new NextRequest("https://localhost:3000/"));
+    const response = proxy(requestWithSession("/"));
     const policy = response.headers.get("content-security-policy");
     expect(forwardedRequestHeader(response, "content-security-policy")).toBe(
       policy,
@@ -49,6 +60,7 @@ describe("AC9 proxy sets a per-request nonce CSP", () => {
   it("ac9_client_supplied_nonce_is_overwritten", () => {
     const request = new NextRequest("https://localhost:3000/", {
       headers: {
+        cookie: SESSION,
         "x-nonce": "attacker",
         "content-security-policy": "default-src *",
       },
@@ -62,14 +74,14 @@ describe("AC9 proxy sets a per-request nonce CSP", () => {
 
   it("ac9_production_response_has_no_unsafe_source", () => {
     vi.stubEnv("NODE_ENV", "production");
-    const response = proxy(new NextRequest("https://localhost:3000/"));
+    const response = proxy(requestWithSession("/"));
     expect(response.headers.get("content-security-policy")).not.toMatch(
       /unsafe/,
     );
   });
 
   it("ac9_proxy_sets_no_static_headers_left_to_caddy", () => {
-    const response = proxy(new NextRequest("https://localhost:3000/"));
+    const response = proxy(requestWithSession("/"));
     for (const header of [
       "strict-transport-security",
       "referrer-policy",
@@ -111,7 +123,7 @@ describe("AC9 proxy sets a per-request nonce CSP", () => {
   );
 
   it("ac9_pages_continue_to_next", () => {
-    const response = proxy(new NextRequest("https://localhost:3000/decks"));
+    const response = proxy(requestWithSession("/decks"));
     expect(response.headers.get("x-middleware-next")).toBe("1");
   });
 
@@ -136,9 +148,7 @@ describe("AC9 proxy sets a per-request nonce CSP", () => {
     { "next-router-prefetch": "1" },
     { purpose: "prefetch" },
   ])("ac9_prefetch_response_gets_the_csp_and_a_server_nonce %o", (headers) => {
-    const response = proxy(
-      new NextRequest("https://localhost:3000/decks", { headers }),
-    );
+    const response = proxy(requestWithSession("/decks", headers));
     const policy = response.headers.get("content-security-policy");
     expect(nonceOf(policy)).toBeDefined();
     expect(forwardedRequestHeader(response, "content-security-policy")).toBe(
@@ -149,6 +159,7 @@ describe("AC9 proxy sets a per-request nonce CSP", () => {
   it("ac9_client_csp_request_header_never_yields_its_nonce", () => {
     const request = new NextRequest("https://localhost:3000/decks", {
       headers: {
+        cookie: SESSION,
         purpose: "prefetch",
         "next-router-prefetch": "1",
         "content-security-policy": "script-src 'nonce-attacker'",
@@ -167,5 +178,85 @@ describe("AC9 proxy sets a per-request nonce CSP", () => {
     expect(forwardedRequestHeader(response, "x-nonce")).toBe(
       nonceOf(forwarded),
     );
+  });
+});
+
+describe("WP-008 proxy sends a visitor without a session to the login", () => {
+  function visit(
+    path: string,
+    init?: ConstructorParameters<typeof NextRequest>[1],
+  ) {
+    return proxy(new NextRequest(`https://localhost:3000${path}`, init));
+  }
+
+  it.each([
+    "/",
+    "/decks",
+    "/decks/0193",
+    "/missing",
+    "/apiary",
+    "/login/x",
+    "/LOGIN",
+  ])("wp008_a_page_without_the_cookie_redirects_to_login %s", (path) => {
+    const response = visit(path);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      "https://localhost:3000/login",
+    );
+    expect(
+      nonceOf(response.headers.get("content-security-policy")),
+    ).toBeDefined();
+  });
+
+  it("wp008_the_redirect_carries_no_return_address", () => {
+    const response = visit("/decks?next=https://evil.example/&q=cat");
+    expect(response.headers.get("location")).toBe(
+      "https://localhost:3000/login",
+    );
+  });
+
+  it("wp008_the_redirect_never_sends_a_body_again", () => {
+    expect(visit("/decks", { method: "POST", body: "a=1" }).status).toBe(303);
+  });
+
+  it.each([
+    ["no cookie", undefined],
+    ["a session", SESSION],
+    ["an expired session", "__Host-session=expired"],
+  ])("wp008_nobody_is_taken_away_from_login with %s", (_name, cookie) => {
+    for (const path of ["/login", "/login/", "/login?a=1"]) {
+      const response = visit(path, {
+        headers: cookie === undefined ? {} : { cookie },
+      });
+      expect(response.headers.get("x-middleware-next")).toBe("1");
+      expect(response.headers.get("location")).toBeNull();
+    }
+  });
+
+  it.each(["/api", "/api/v1/auth/login", "/favicon.ico", "/_next/webpack-hmr"])(
+    "wp008_what_is_not_a_page_is_not_redirected %s",
+    (path) => {
+      expect(visit(path).headers.get("x-middleware-next")).toBe("1");
+    },
+  );
+
+  it.each([
+    "theme=dark",
+    "__Host-session=",
+    "\u00a0__Host-session=forged",
+    "__Host-session-old=abc",
+    "__Host-session=one; __Host-session=two",
+  ])(
+    "wp008_a_cookie_that_the_api_would_not_read_is_no_session %j",
+    (cookie) => {
+      expect(visit("/", { headers: { cookie } }).status).toBe(303);
+    },
+  );
+
+  it("wp008_a_session_reaches_the_page", () => {
+    const response = visit("/", {
+      headers: { cookie: `theme=dark; ${SESSION}` },
+    });
+    expect(response.headers.get("x-middleware-next")).toBe("1");
   });
 });
