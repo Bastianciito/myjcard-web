@@ -16,9 +16,10 @@ const PROBLEMS = {
   rejected_origin: messages.login.rejectedOrigin,
   invalid_input: messages.login.invalidInput,
   unavailable: messages.login.unavailable,
+  sent_early: messages.login.sentTooEarly,
 };
 
-type FailedLogin = Exclude<LoginOutcome, "accepted">;
+type FailedLogin = Exclude<LoginOutcome, "accepted"> | "sent_early";
 
 function problemText(outcome: FailedLogin): string {
   return typeof outcome === "string"
@@ -26,9 +27,11 @@ function problemText(outcome: FailedLogin): string {
     : messages.login.tooManyAttempts(outcome.retryAfterSeconds);
 }
 
-export function LoginForm() {
+export function LoginForm({ wasSentEarly }: { wasSentEarly: boolean }) {
   const [isSending, setIsSending] = useState(false);
-  const [problem, setProblem] = useState<FailedLogin>();
+  const [problem, setProblem] = useState<FailedLogin | undefined>(
+    wasSentEarly ? "sent_early" : undefined,
+  );
   const isWrong =
     problem === "wrong_credentials" || problem === "invalid_input";
   const fieldState = {

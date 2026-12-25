@@ -216,7 +216,19 @@ describe("WP-008 proxy sends a visitor without a session to the login", () => {
   });
 
   it("wp008_the_redirect_never_sends_a_body_again", () => {
-    expect(visit("/decks", { method: "POST", body: "a=1" }).status).toBe(303);
+    const response = visit("/decks", { method: "POST", body: "a=1" });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      "https://localhost:3000/login",
+    );
+  });
+
+  it("wp008_a_post_to_the_api_passes_in_development", () => {
+    const response = visit("/api/v1/auth/login", {
+      method: "POST",
+      body: "{}",
+    });
+    expect(response.headers.get("x-middleware-next")).toBe("1");
   });
 
   it.each([
@@ -232,6 +244,21 @@ describe("WP-008 proxy sends a visitor without a session to the login", () => {
       expect(response.headers.get("location")).toBeNull();
     }
   });
+
+  it.each([undefined, SESSION])(
+    "wp008_a_form_sent_before_react_loads_comes_back_as_a_page %j",
+    (cookie) => {
+      const response = visit("/login?password=a", {
+        method: "POST",
+        body: "username=ana&password=SECRET",
+        headers: cookie === undefined ? {} : { cookie },
+      });
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe(
+        "https://localhost:3000/login?sent=early",
+      );
+    },
+  );
 
   it.each(["/api", "/api/v1/auth/login", "/favicon.ico", "/_next/webpack-hmr"])(
     "wp008_what_is_not_a_page_is_not_redirected %s",

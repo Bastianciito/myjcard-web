@@ -40,18 +40,19 @@ There are no `NEXT_PUBLIC_*` variables: the browser always calls the relative `/
 
 `just dev` serves `https://localhost:3000`, bound to `localhost` only, with the certificate in `certificates/localhost.pem` and `certificates/localhost-key.pem` (ignored by Git). Next never downloads `mkcert`: install it with Homebrew, run `mkcert -install` once to trust its local certificate authority, then `mkcert -key-file certificates/localhost-key.pem -cert-file certificates/localhost.pem localhost 127.0.0.1 ::1`. In development the CSP adds only `'unsafe-eval'` to `script-src` for React's dev tooling.
 
-`LOG_LEVEL` and `OTEL_SDK_DISABLED` ignore case and surrounding spaces; an empty value counts as unset. An invalid `LOG_LEVEL` stops the server from serving pages at start-up.
+`LOG_LEVEL` and `OTEL_SDK_DISABLED` ignore case and surrounding spaces; an empty value counts as unset. `LOG_LEVEL` and `MYJCARD_API_INTERNAL_URL` are checked at start-up: if the first is invalid, or the second is invalid or missing, the server answers 500 to every page.
 
 Any `OTEL_SDK_DISABLED` value other than `true` leaves tracing on. Spans go to `OTEL_EXPORTER_OTLP_ENDPOINT` over HTTP/protobuf, and every string in a span is cut at its first `?`, so no query string is exported.
 
-The server sends `traceparent` only to the origin in `MYJCARD_API_INTERNAL_URL`. Without that variable it sends it nowhere, and an invalid one stops the server at start-up while tracing is on.
+The server sends `traceparent` only to the origin in `MYJCARD_API_INTERNAL_URL`.
 
 ## Login
 
 - `src/proxy.ts` sends every page without the `__Host-session` cookie to `/login`, without a return address. This is a convenience: the API decides on each request. The proxy never takes anyone away from `/login`, so a cookie that the API no longer accepts causes no loop.
+- A form sent before React has loaded reaches the proxy, which drops it and shows `/login` with an explanation. The password never reaches the page, the URL or a log.
 - After any 401, except the one of a wrong password, the client loads `/login` as a new page, which empties everything held in memory. On the server it redirects.
 - The client adds the CSRF token to every `POST`, `PUT`, `PATCH` and `DELETE` of the browser except the login, and callers never handle it. It lives only in memory and comes from `GET /api/v1/auth/me`. After `csrf_invalid` the client reads it again and repeats the call once. A Server Component must never pass it to a Client Component, because it would end up in the HTML.
-- A healthcheck must call `/login`: it needs no session or API, and answers 500 when `LOG_LEVEL` is invalid.
+- A healthcheck must call `/login`: it needs no session or API, and answers 500 when `LOG_LEVEL` or `MYJCARD_API_INTERNAL_URL` is invalid, or the second is missing.
 
 ## API client
 

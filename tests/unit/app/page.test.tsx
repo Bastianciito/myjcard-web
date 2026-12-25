@@ -8,7 +8,7 @@ vi.mock("next/server", () => ({ connection }));
 
 vi.mock("@/lib/auth", () => ({
   currentUsername: async () => "ana",
-  logOut: async () => true,
+  logOut: async () => "done",
 }));
 
 const { default: HomePage } = await import("@/app/page");

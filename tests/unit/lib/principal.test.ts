@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { createLogger, REDACTED } from "@/lib/logger";
 import { Principal } from "@/lib/principal";
+import { principalText, redactFields, redactLine } from "@/lib/redact";
 
 const USER_ID = "0193f6c2-0000-7000-8000-000000000001";
 const USER = `user:${USER_ID}`;
@@ -65,6 +66,37 @@ describe("WP-008 the principal in the web logs", () => {
     );
     expect(JSON.stringify(lines)).not.toContain("LEAK");
     expect(lines[0]?.principal).toBe(`${USER}|pat:7Hq2`);
+  });
+
+  it.each(["Principal", "PRINCIPAL", "princi-pal", "prin_cipal", "principal "])(
+    "wp008_another_spelling_is_masked_even_when_built %j",
+    (key) => {
+      const { logger, lines } = capture();
+      logger.info({ [key]: `${USER}|pat:LEAK` }, "auth.checked");
+      logger.info({ [key]: new Principal(USER_ID, "LEAK") }, "auth.checked");
+      logger.child({ [key]: `${USER}|pat:LEAK` }).info("auth.checked");
+      expect(lines.map((line) => line[key])).toEqual([
+        REDACTED,
+        REDACTED,
+        REDACTED,
+      ]);
+    },
+  );
+
+  it("wp008_each_layer_masks_a_principal_that_is_only_text", () => {
+    const principal = `${USER}|pat:Client1`;
+    expect(redactFields({ principal })).toEqual({ principal: REDACTED });
+    expect(principalText(principal)).toBe(REDACTED);
+    for (const text of [
+      "pat:Client1",
+      `x${principal}`,
+      `${principal}|pat:b`,
+      `admin${USER_ID}`,
+    ]) {
+      expect(redactLine(JSON.stringify({ principal: text }))).toBe(
+        `{"principal":"${REDACTED}"}\n`,
+      );
+    }
   });
 
   it.each<[unknown]>([

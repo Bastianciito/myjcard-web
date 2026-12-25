@@ -7,17 +7,18 @@ invalid_name="myjcard-web-smoke-invalid-$$"
 receiver_name="myjcard-web-smoke-otlp-$$"
 traced_name="myjcard-web-smoke-traced-$$"
 capability_name="myjcard-web-smoke-capability-$$"
+containers=("$name" "$invalid_name" "$invalid_name-no-api" "$invalid_name-bad-api" "$traced_name" "$receiver_name" "$capability_name")
 work="$(mktemp -d)"
 
 cleanup() {
-  docker rm --force --volumes "$name" "$invalid_name" "$traced_name" "$receiver_name" "$capability_name" >/dev/null 2>&1 || true
+  docker rm --force --volumes "${containers[@]}" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
 
 fail() {
   printf 'image smoke test failed: %s\n' "$1" >&2
-  for container in "$name" "$invalid_name" "$traced_name" "$receiver_name" "$capability_name"; do
+  for container in "${containers[@]}"; do
     docker logs "$container" >&2 2>/dev/null || true
   done
   exit 1
@@ -31,6 +32,7 @@ run_hardened() {
   shift
   docker run --detach --name "$container" "${hardening[@]}" \
     --publish 127.0.0.1::3000 \
+    --env MYJCARD_API_INTERNAL_URL=http://127.0.0.1:9 \
     --env MYJCARD_ENV=ci \
     --env OTEL_SDK_DISABLED=true \
     "$@" "$image" >/dev/null
@@ -53,6 +55,7 @@ run_otlp_receiver() {
 run_traced() {
   docker run --detach --name "$traced_name" "${hardening[@]}" \
     --network "container:$receiver_name" \
+    --env MYJCARD_API_INTERNAL_URL=http://127.0.0.1:9 \
     --env MYJCARD_ENV=ci \
     --env OTEL_SDK_DISABLED=false \
     --env OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 \
@@ -189,6 +192,11 @@ status="$(fetch /login "$work/login.headers" "$work/login.html")"
 [[ "$status" == 200 ]] || fail "login page answered $status instead of 200"
 grep -Eq '<form[^>]* method="post"' "$work/login.html" || fail "login form does not use method post"
 [[ "$(fetch /login "$work/expired.headers" /dev/null "${session[@]}")" == 200 ]] || fail "login page is closed to a visitor with a cookie"
+status="$(fetch /login "$work/early.headers" "$work/early.html" --location --data 'username=ana&password=PASSWORD_LEAK')"
+[[ "$status" == 200 ]] || fail "a login form sent without JavaScript answered $status"
+tr -d '\r' <"$work/early.headers" | grep -qix 'location: /login?sent=early' || fail "a login form sent without JavaScript is not explained"
+! grep -q 'PASSWORD_LEAK' "$work/early.headers" "$work/early.html" || fail "a password sent without JavaScript came back"
+! logs_match "$name" 'PASSWORD_LEAK' || fail "a password reached the log"
 fetch /login "$work/again.headers" /dev/null >/dev/null
 
 first_nonce="$(nonce_of "$work/login.headers")"
@@ -249,23 +257,27 @@ for _ in $(seq 1 10); do
   sleep 0.2
 done
 
-run_hardened "$invalid_name" --env LOG_LEVEL=verbose
-base="http://127.0.0.1:$(docker port "$invalid_name" 3000/tcp | head -n 1 | sed 's/.*://')"
-rejected=false
-for _ in $(seq 1 60); do
-  status="$(curl --silent --output /dev/null --write-out '%{http_code}' "${base}/login" || true)"
-  if [[ "$status" == 200 ]]; then
-    fail "server served pages with an invalid LOG_LEVEL"
-  fi
-  if logs_match "$invalid_name" 'LOG_LEVEL must be one of'; then
-    rejected=true
-    break
-  fi
-  sleep 0.5
-done
-[[ "$rejected" == true ]] || fail "invalid LOG_LEVEL was not reported"
-[[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "${base}/login")" == 500 ]] ||
-  fail "server with an invalid LOG_LEVEL did not refuse requests"
+check_refused() {
+  local container="$1" setting="$2" rejected=false address status
+  run_hardened "$container" --env "$setting"
+  address="http://127.0.0.1:$(docker port "$container" 3000/tcp | head -n 1 | sed 's/.*://')/login"
+  for _ in $(seq 1 60); do
+    status="$(curl --silent --output /dev/null --write-out '%{http_code}' "$address" || true)"
+    [[ "$status" != 200 ]] || fail "server served pages with $setting"
+    if logs_match "$container" "${setting%%=*} must be"; then
+      rejected=true
+      break
+    fi
+    sleep 0.5
+  done
+  [[ "$rejected" == true ]] || fail "$setting was not reported"
+  [[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "$address")" == 500 ]] ||
+    fail "server with $setting did not refuse requests"
+}
+
+check_refused "$invalid_name" LOG_LEVEL=verbose
+check_refused "$invalid_name-no-api" MYJCARD_API_INTERNAL_URL=
+check_refused "$invalid_name-bad-api" MYJCARD_API_INTERNAL_URL=api:8000
 
 run_otlp_receiver
 wait_for_log "$receiver_name" 'receiver ready' || fail "OTLP receiver did not start"

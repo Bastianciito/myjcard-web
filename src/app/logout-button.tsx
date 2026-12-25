@@ -3,23 +3,24 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { logOut } from "@/lib/auth";
+import { logOut, type LogoutOutcome } from "@/lib/auth";
 import { replacePage } from "@/lib/navigation";
 import { LOGIN_PATH } from "@/lib/paths";
 import { messages } from "@/messages/es";
 
 export function LogoutButton() {
-  const [state, setState] = useState<"ready" | "sending" | "failed">("ready");
+  const [state, setState] = useState<LogoutOutcome | "sending">();
 
   async function leave() {
     if (state === "sending") {
       return;
     }
     setState("sending");
-    if (await logOut()) {
+    const outcome = await logOut();
+    if (outcome === "done") {
       replacePage(LOGIN_PATH);
     } else {
-      setState("failed");
+      setState(outcome);
     }
   }
 
@@ -34,7 +35,8 @@ export function LogoutButton() {
         {state === "sending" ? messages.home.signingOut : messages.home.signOut}
       </Button>
       <p role="alert" className="text-sm text-destructive">
-        {state === "failed" ? messages.home.signOutFailed : null}
+        {state === "refused" && messages.home.signOutRefused}
+        {state === "unavailable" && messages.home.signOutFailed}
       </p>
     </div>
   );

@@ -8,9 +8,11 @@ export type LoginOutcome =
   | "unavailable"
   | { retryAfterSeconds: number | undefined };
 
+export type LogoutOutcome = "done" | "refused" | "unavailable";
+
 type Credentials = { username: string; password: string };
 
-const WHOLE_SECONDS = /^\d{1,6}$/;
+const WHOLE_SECONDS = /^[1-9]\d{0,5}$/;
 
 const OUTCOMES: ReadonlyMap<number, LoginOutcome> = new Map([
   [200, "accepted"],
@@ -38,12 +40,15 @@ export async function logIn(credentials: Credentials): Promise<LoginOutcome> {
   }
 }
 
-export async function logOut(): Promise<boolean> {
+export async function logOut(): Promise<LogoutOutcome> {
   try {
     const { response } = await apiClient().POST("/api/v1/auth/logout");
-    return response.ok || response.status === 401;
+    if (response.ok || response.status === 401) {
+      return "done";
+    }
+    return response.status < 500 ? "refused" : "unavailable";
   } catch {
-    return false;
+    return "unavailable";
   }
 }
 

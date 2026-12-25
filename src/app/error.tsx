@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { replacePage } from "@/lib/navigation";
+import { reloadPage } from "@/lib/navigation";
 import { messages } from "@/messages/es";
 
 export default function ErrorPage() {
@@ -11,10 +11,7 @@ export default function ErrorPage() {
         {messages.error.heading}
       </h1>
       <p className="text-muted-foreground">{messages.error.lead}</p>
-      <Button
-        variant="outline"
-        onClick={() => replacePage(window.location.href)}
-      >
+      <Button variant="outline" onClick={reloadPage}>
         {messages.error.retry}
       </Button>
     </main>

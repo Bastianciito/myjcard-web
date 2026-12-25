@@ -5,16 +5,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import ErrorPage from "@/app/error";
 import LoginPage, { metadata } from "@/app/login/page";
 import { LogoutButton } from "@/app/logout-button";
-import type { LoginOutcome } from "@/lib/auth";
+import type { LoginOutcome, LogoutOutcome } from "@/lib/auth";
 import { messages } from "@/messages/es";
 
-const { replacePage, logIn, logOut } = vi.hoisted(() => ({
+const { replacePage, reloadPage, logIn, logOut } = vi.hoisted(() => ({
   replacePage: vi.fn(),
+  reloadPage: vi.fn(),
   logIn: vi.fn<(credentials: object) => Promise<LoginOutcome>>(),
-  logOut: vi.fn<() => Promise<boolean>>(),
+  logOut: vi.fn<() => Promise<LogoutOutcome>>(),
 }));
-vi.mock("@/lib/navigation", () => ({ replacePage }));
+vi.mock("@/lib/navigation", () => ({ replacePage, reloadPage }));
 vi.mock("@/lib/auth", () => ({ logIn, logOut }));
+
+function loginPage(searchParams: Record<string, string> = {}) {
+  return LoginPage({ searchParams: Promise.resolve(searchParams) });
+}
 
 const username = () =>
   screen.getByLabelText<HTMLInputElement>(messages.login.username);
@@ -24,7 +29,7 @@ const password = () =>
 function submit() {
   fireEvent.change(username(), { target: { value: "ana" } });
   fireEvent.change(password(), { target: { value: " clave larga " } });
-  fireEvent.submit(username().form as HTMLFormElement);
+  return fireEvent.submit(username().form as HTMLFormElement);
 }
 
 beforeEach(() => {
@@ -32,9 +37,9 @@ beforeEach(() => {
 });
 
 describe("WP-008 the login page", () => {
-  it("wp008_a_submit_without_javascript_never_puts_the_password_in_the_url", () => {
+  it("wp008_a_submit_without_javascript_never_puts_the_password_in_the_url", async () => {
     const page = new DOMParser().parseFromString(
-      renderToStaticMarkup(<LoginPage />),
+      renderToStaticMarkup(await loginPage()),
       "text/html",
     );
     const form = page.querySelector("form");
@@ -45,24 +50,61 @@ describe("WP-008 the login page", () => {
     );
   });
 
-  it("wp008_password_managers_recognise_the_fields", () => {
-    render(<LoginPage />);
+  it("wp008_password_managers_recognise_the_fields", async () => {
+    render(await loginPage());
     expect(username().autocomplete).toBe("username");
     expect(username().name).toBe("username");
     expect(password().autocomplete).toBe("current-password");
     expect(password().type).toBe("password");
+    expect([username().required, password().required]).toEqual([true, true]);
     expect(password().maxLength).toBe(-1);
+    expect(screen.getByRole("alert").textContent).toBe("");
     expect(metadata.title).toBe(messages.login.title);
   });
 
   it("wp008_a_right_password_leads_home", async () => {
     logIn.mockResolvedValue("accepted");
-    render(<LoginPage />);
+    render(await loginPage());
     submit();
     await waitFor(() => expect(replacePage.mock.calls).toEqual([["/"]]));
     expect(logIn.mock.calls).toEqual([
       [{ username: "ana", password: " clave larga " }],
     ]);
+  });
+
+  it("wp008_the_browser_never_sends_the_form_itself", async () => {
+    logIn.mockReturnValue(new Promise(() => {}));
+    render(await loginPage());
+    const isSentByTheBrowser = submit();
+    expect(isSentByTheBrowser).toBe(false);
+    expect(submit()).toBe(false);
+  });
+
+  it("wp008_the_form_waits_while_the_home_page_loads", async () => {
+    logIn.mockResolvedValue("accepted");
+    render(await loginPage());
+    submit();
+    await waitFor(() => expect(replacePage).toHaveBeenCalled());
+    submit();
+    expect(logIn).toHaveBeenCalledOnce();
+    expect(screen.getByText(messages.login.submitting)).toBeDefined();
+  });
+
+  it("wp008_a_new_submit_clears_the_old_message", async () => {
+    logIn.mockResolvedValueOnce("wrong_credentials");
+    logIn.mockReturnValue(new Promise(() => {}));
+    render(await loginPage());
+    submit();
+    await screen.findByText(messages.login.wrongCredentials);
+    submit();
+    expect(screen.getByRole("alert").textContent).toBe("");
+  });
+
+  it("wp008_a_form_sent_before_react_loads_is_explained", async () => {
+    render(await loginPage({ sent: "early" }));
+    expect(screen.getByRole("alert").textContent).toBe(
+      messages.login.sentTooEarly,
+    );
   });
 
   it("wp008_a_second_submit_waits_for_the_first", async () => {
@@ -72,7 +114,7 @@ describe("WP-008 the login page", () => {
         answer = resolve;
       }),
     );
-    render(<LoginPage />);
+    render(await loginPage());
     submit();
     submit();
     const button = screen.getByRole("button", {
@@ -116,7 +158,7 @@ describe("WP-008 the login page", () => {
     "wp008_a_refusal_is_explained_and_clears_nothing %j",
     async (outcome, text, isFieldWrong) => {
       logIn.mockResolvedValue(outcome);
-      render(<LoginPage />);
+      render(await loginPage());
       submit();
       await waitFor(() =>
         expect(screen.getByRole("alert").textContent).toBe(text),
@@ -138,7 +180,7 @@ describe("WP-008 the way out", () => {
   const signOut = () => screen.getByRole("button");
 
   it("wp008_logging_out_leads_to_login", async () => {
-    logOut.mockResolvedValue(true);
+    logOut.mockResolvedValue("done");
     render(<LogoutButton />);
     fireEvent.click(signOut());
     fireEvent.click(signOut());
@@ -146,11 +188,14 @@ describe("WP-008 the way out", () => {
     expect(logOut).toHaveBeenCalledOnce();
   });
 
-  it("wp008_a_failed_logout_stays_and_says_so", async () => {
-    logOut.mockResolvedValue(false);
+  it.each<[LogoutOutcome, string]>([
+    ["refused", messages.home.signOutRefused],
+    ["unavailable", messages.home.signOutFailed],
+  ])("wp008_a_failed_logout_stays_and_says_why %s", async (outcome, text) => {
+    logOut.mockResolvedValue(outcome);
     render(<LogoutButton />);
     fireEvent.click(signOut());
-    await screen.findByText(messages.home.signOutFailed);
+    await screen.findByText(text);
     expect(replacePage).not.toHaveBeenCalled();
     expect(signOut().textContent).toBe(messages.home.signOut);
   });
@@ -159,6 +204,6 @@ describe("WP-008 the way out", () => {
     render(<ErrorPage />);
     expect(screen.getByText(messages.error.lead)).toBeDefined();
     fireEvent.click(screen.getByRole("button"));
-    expect(replacePage.mock.calls).toEqual([[window.location.href]]);
+    expect(reloadPage).toHaveBeenCalledOnce();
   });
 });

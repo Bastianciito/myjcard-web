@@ -112,7 +112,7 @@ function redactObject(value: object, next: Walk): Fields {
   const result: Fields = Object.create(null) as Fields;
   for (const [key, field] of entries(value)) {
     result[key] =
-      isSensitiveKey(key) || key === PRINCIPAL_KEY
+      isSensitiveKey(key) || compactKey(key) === PRINCIPAL_KEY
         ? REDACTED
         : redactValue(field, next);
   }

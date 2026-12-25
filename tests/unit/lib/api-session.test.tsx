@@ -209,6 +209,60 @@ describe("WP-008 a token of another session is renewed once", () => {
   });
 });
 
+describe("WP-008 a session read that ends after the token was forgotten", () => {
+  let releases: (() => void)[];
+
+  const reads = () => paths().filter((path) => path === `GET ${ME}`).length;
+  const tokens = () =>
+    requests
+      .filter(({ method }) => method === "POST")
+      .map(({ headers }) => headers.get("x-csrf-token"));
+
+  beforeEach(() => {
+    releases = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      requests.push(request);
+      if (new URL(request.url).pathname !== ME) {
+        return new Response(null, { status: 204 });
+      }
+      const access = json(200, { csrf_token: `token-${session}` });
+      await new Promise<void>((resolve) => releases.push(resolve));
+      return access;
+    });
+  });
+
+  it("wp008_its_token_serves_only_the_call_that_waited_for_it", async () => {
+    const waiting = post();
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    forgetCsrfToken();
+    session = "two";
+    releases[0]?.();
+    await waiting;
+    const next = post();
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[1]?.();
+    await next;
+    expect(tokens()).toEqual(["token-one", "token-two"]);
+  });
+
+  it("wp008_it_neither_serves_nor_ends_a_newer_read", async () => {
+    const old = post();
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    forgetCsrfToken();
+    session = "two";
+    const second = post();
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[0]?.();
+    await old;
+    const third = post();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(reads()).toBe(2);
+    releases[1]?.();
+    await Promise.all([second, third]);
+    expect(tokens()).toEqual(["token-one", "token-two", "token-two"]);
+  });
+});
+
 describe("WP-008 an expired session leads to the login", () => {
   it("wp008_a_401_forgets_the_token_and_replaces_the_page", async () => {
     await post();

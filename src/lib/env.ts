@@ -64,4 +64,5 @@ export function otelEnabled(env: Env): boolean {
 
 export function validateServerEnv(env: Env): void {
   logLevel(env);
+  apiInternalUrl(env);
 }

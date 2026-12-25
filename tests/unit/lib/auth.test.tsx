@@ -67,7 +67,13 @@ describe("WP-008 the login call", () => {
 
   it.each([
     ["60", 60],
-    ["0", 0],
+    ["1", 1],
+    ["999999", 999999],
+    ["0", undefined],
+    ["1000000", undefined],
+    ["60, 120", undefined],
+    ["x60", undefined],
+    ["1.5", undefined],
     ["Wed, 21 Oct 2026 07:28:00 GMT", undefined],
     ["-5", undefined],
     [undefined, undefined],
@@ -92,7 +98,7 @@ describe("WP-008 the login call", () => {
 describe("WP-008 the logout call", () => {
   it("wp008_logout_sends_the_token_and_no_body", async () => {
     answerWith(access(), new Response(null, { status: 204 }));
-    expect(await logOut()).toBe(true);
+    expect(await logOut()).toBe("done");
     expect(requests[1]?.url).toMatch(/\/api\/v1\/auth\/logout$/);
     expect(requests[1]?.headers.get("x-csrf-token")).toBe("t");
     expect(await requests[1]?.text()).toBe("");
@@ -102,17 +108,22 @@ describe("WP-008 the logout call", () => {
     const asInChrome = new Response(null, { status: 204 });
     Object.defineProperty(asInChrome, "body", { value: new ReadableStream() });
     answerWith(access(), asInChrome);
-    expect(await logOut()).toBe(true);
+    expect(await logOut()).toBe("done");
   });
 
   it("wp008_a_session_that_had_expired_is_logged_out", async () => {
     answerWith(problem(401, "unauthorized"));
-    expect(await logOut()).toBe(true);
+    expect(await logOut()).toBe("done");
   });
 
   it("wp008_a_failed_logout_is_reported", async () => {
-    answerWith(access(), problem(403, "origin_rejected"));
-    expect(await logOut()).toBe(false);
-    expect(await logOut()).toBe(false);
+    answerWith(
+      access(),
+      problem(403, "origin_rejected"),
+      problem(500, "internal_error"),
+    );
+    expect(await logOut()).toBe("refused");
+    expect(await logOut()).toBe("unavailable");
+    expect(await logOut()).toBe("unavailable");
   });
 });

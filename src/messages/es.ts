@@ -26,6 +26,8 @@ export const messages = {
     signedInAs: (username: string) => `Has entrado como ${username}.`,
     signOut: "Salir",
     signingOut: "Saliendo…",
+    signOutRefused:
+      "El servidor no aceptó cerrar la sesión. Recarga la página e inténtalo de nuevo.",
     signOutFailed:
       "No se pudo cerrar la sesión. Comprueba tu conexión e inténtalo de nuevo.",
   },
@@ -36,6 +38,8 @@ export const messages = {
     password: "Contraseña",
     submit: "Entrar",
     submitting: "Entrando…",
+    sentTooEarly:
+      "No se pudo entrar porque la página aún no había terminado de cargar. Inténtalo de nuevo.",
     needsJavaScript: "Para entrar, activa JavaScript en el navegador.",
     wrongCredentials: "El usuario o la contraseña no son correctos.",
     rejectedOrigin:
