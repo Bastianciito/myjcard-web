@@ -1,0 +1,314 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "defaults",
+    "version": "1"
+  },
+  "paths": {
+    "/api/v1/decks": {
+      "post": {
+        "summary": "Create",
+        "operationId": "create_api_v1_decks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeckCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeckRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/preferences": {
+      "put": {
+        "summary": "Save",
+        "operationId": "save_api_v1_preferences_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Preferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notes": {
+      "post": {
+        "summary": "Note",
+        "operationId": "note_api_v1_notes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Note"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DeckCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags",
+            "default": []
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits",
+            "default": {
+              "new_per_day": 20
+            }
+          },
+          "steps": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Note"
+                },
+                {
+                  "$ref": "#/components/schemas/Pause"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "note": "#/components/schemas/Note",
+                  "pause": "#/components/schemas/Pause"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Steps",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": ["name"],
+        "title": "DeckCreate"
+      },
+      "DeckRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags",
+            "default": []
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits",
+            "default": {
+              "new_per_day": 20
+            }
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage",
+            "default": {
+              "cards": 0
+            }
+          },
+          "steps": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Note"
+                },
+                {
+                  "$ref": "#/components/schemas/Pause"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "note": "#/components/schemas/Note",
+                  "pause": "#/components/schemas/Pause"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Steps",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": ["id"],
+        "title": "DeckRead"
+      },
+      "Limits": {
+        "properties": {
+          "new_per_day": {
+            "type": "integer",
+            "title": "New Per Day",
+            "default": 20
+          }
+        },
+        "type": "object",
+        "title": "Limits"
+      },
+      "Note": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "note",
+            "title": "Kind",
+            "default": "note"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "hint": {
+            "type": "string",
+            "title": "Hint",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": ["text"],
+        "title": "Note"
+      },
+      "Pause": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "pause",
+            "title": "Kind",
+            "default": "pause"
+          },
+          "seconds": {
+            "type": "integer",
+            "title": "Seconds",
+            "default": 1
+          }
+        },
+        "type": "object",
+        "title": "Pause"
+      },
+      "Preferences": {
+        "properties": {
+          "theme": {
+            "type": "string",
+            "title": "Theme",
+            "default": "dark"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits",
+            "default": {
+              "new_per_day": 20
+            }
+          }
+        },
+        "type": "object",
+        "title": "Preferences"
+      },
+      "Problem": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": ["title"],
+        "title": "Problem"
+      },
+      "Usage": {
+        "properties": {
+          "cards": {
+            "type": "integer",
+            "title": "Cards",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "Usage"
+      }
+    }
+  }
+}

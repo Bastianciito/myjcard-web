@@ -111,10 +111,7 @@ function readParameters(operation, path, place, context) {
     refuse(listPlace, "expected a list");
   }
   const parameters = list.map((parameter, index) =>
-    readParameter(parameter, at(listPlace, index), {
-      ...context,
-      areDefaultsFilled: false,
-    }),
+    readParameter(parameter, at(listPlace, index), context),
   );
   const names = parameters.map(({ location, name }) => `${location} ${name}`);
   if (new Set(names).size !== names.length) {
@@ -162,10 +159,7 @@ function bodyMember(operation, place, context) {
   const body = readObject(operation.requestBody, bodyPlace);
   refuseUnknownKeys(body, bodyPlace, BODY_KEYS);
   const content = readRequired(body, "content", bodyPlace);
-  const type = contentType(content, at(bodyPlace, "content"), {
-    ...context,
-    areDefaultsFilled: false,
-  });
+  const type = contentType(content, at(bodyPlace, "content"), context);
   return {
     key: "requestBody",
     isOptional: !readFlag(body, "required", bodyPlace),
@@ -231,6 +225,14 @@ function responsesType(operation, place, context) {
   );
 }
 
+function requestContext(context) {
+  return { ...context, references: context.requested, isReceived: false };
+}
+
+function responseContext(context) {
+  return { ...context, references: context.received, isReceived: true };
+}
+
 export function operationType(value, path, place, context) {
   const operation = readObject(value, place);
   refuseUnknownKeys(
@@ -242,9 +244,12 @@ export function operationType(value, path, place, context) {
   return objectOrEmpty([
     {
       key: "parameters",
-      type: readParameters(operation, path, place, context),
+      type: readParameters(operation, path, place, requestContext(context)),
     },
-    bodyMember(operation, place, context),
-    { key: "responses", type: responsesType(operation, place, context) },
+    bodyMember(operation, place, requestContext(context)),
+    {
+      key: "responses",
+      type: responsesType(operation, place, responseContext(context)),
+    },
   ]);
 }

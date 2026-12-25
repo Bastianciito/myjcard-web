@@ -1,6 +1,10 @@
 import createClient from "openapi-fetch";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
+import type {
+  components as DefaultsComponents,
+  paths as DefaultsPaths,
+} from "./defaults.schema";
 import type { components, paths } from "./fastapi.schema";
 
 type Schemas = components["schemas"];
@@ -9,8 +13,11 @@ const ID = "0193f2a0-0000-7000-8000-000000000000";
 const deckId = { path: { deck_id: ID } };
 const key = { header: { "idempotency-key": "1" } };
 
-function answering(status: number, body?: unknown) {
-  return createClient<paths>({
+function answering<Paths extends object = paths>(
+  status: number,
+  body?: unknown,
+) {
+  return createClient<Paths>({
     baseUrl: "http://api.test",
     fetch: () =>
       Promise.resolve(
@@ -51,6 +58,7 @@ describe("WP-010 openapi-fetch calls typed from generated types", () => {
     const { GET, POST, PATCH } = answering(200);
     const body = { name: "Kanji", tags: [] };
     const right = [
+      () => POST("/api/v1/decks", { params: key, body: { name: "Kanji" } }),
       () => GET("/api/v1/decks"),
       () => POST("/api/v1/decks", { params: key, body }),
       () => PATCH("/api/v1/decks/{deck_id}", { params: deckId }),
@@ -82,7 +90,7 @@ describe("WP-010 openapi-fetch calls typed from generated types", () => {
         // @ts-expect-error wrong type inside the body
         POST("/api/v1/decks", { params: key, body: { ...body, tags: [1] } }),
     ];
-    expect([right.length, wrong.length]).toEqual([5, 11]);
+    expect([right.length, wrong.length]).toEqual([6, 11]);
   });
 
   it("wp010_a_discriminated_union_narrows", () => {
@@ -96,5 +104,80 @@ describe("WP-010 openapi-fetch calls typed from generated types", () => {
     };
     expect(textOf({ kind: "text", text: "a" })).toBe("a");
     expect(textOf({ kind: "cloze", blanks: [1, 2] })).toBe("1,2");
+  });
+});
+
+describe("WP-008 openapi-fetch calls with fields that have a default", () => {
+  type Defaults = DefaultsComponents["schemas"];
+
+  it("wp008_a_request_may_omit_a_field_with_a_default", () => {
+    const { POST, PUT } = answering<DefaultsPaths>(200);
+    const right = [
+      () => POST("/api/v1/decks", { body: { name: "Kanji" } }),
+      () => POST("/api/v1/decks", { body: { name: "Kanji", tags: ["n3"] } }),
+      () => POST("/api/v1/decks", { body: { name: "Kanji", limits: {} } }),
+      () => PUT("/api/v1/preferences", { body: {} }),
+      () => PUT("/api/v1/preferences", { body: { limits: {} } }),
+      () =>
+        POST("/api/v1/decks", {
+          body: { name: "Kanji", steps: [{ kind: "note", text: "a" }] },
+        }),
+    ];
+    const wrong = [
+      // @ts-expect-error missing field without a default
+      () => POST("/api/v1/decks", { body: { tags: [] } }),
+      // @ts-expect-error wrong type in a field with a default
+      () => POST("/api/v1/decks", { body: { name: "Kanji", tags: [1] } }),
+      // @ts-expect-error null in a field with a default
+      () => PUT("/api/v1/preferences", { body: { theme: null } }),
+      () =>
+        POST("/api/v1/decks", {
+          // @ts-expect-error the API needs the field that chooses the alternative
+          body: { name: "Kanji", steps: [{ text: "a" }] },
+        }),
+    ];
+    expect([right.length, wrong.length]).toEqual([6, 4]);
+  });
+
+  it("wp008_a_response_always_holds_a_field_with_a_default", async () => {
+    const answer = { id: "1", tags: [], usage: { cards: 2 } };
+    const { data, error } = await answering<DefaultsPaths>(200, answer).POST(
+      "/api/v1/decks",
+      { body: { name: "Kanji" } },
+    );
+    expectTypeOf(data).toEqualTypeOf<Defaults["DeckRead"] | undefined>();
+    expectTypeOf<Defaults["DeckRead"]["tags"]>().toEqualTypeOf<string[]>();
+    expectTypeOf<Defaults["Usage"]["cards"]>().toEqualTypeOf<number>();
+    expectTypeOf(error).toEqualTypeOf<Defaults["Problem"] | undefined>();
+    expectTypeOf<Defaults["Problem"]["detail"]>().toEqualTypeOf<string>();
+    expect(data?.usage.cards).toBe(2);
+  });
+
+  it("wp008_a_component_of_both_sides_makes_the_reader_check", async () => {
+    const { data } = await answering<DefaultsPaths>(200, {}).PUT(
+      "/api/v1/preferences",
+      { body: {} },
+    );
+    expectTypeOf(data).toEqualTypeOf<Defaults["Preferences"] | undefined>();
+    expectTypeOf<Defaults["Preferences"]["theme"]>().toEqualTypeOf<
+      string | undefined
+    >();
+    expectTypeOf<Defaults["Limits"]["new_per_day"]>().toEqualTypeOf<
+      number | undefined
+    >();
+    expect(data?.theme).toBeUndefined();
+  });
+
+  it("wp008_a_shared_union_still_narrows", () => {
+    const textOf = (step: Defaults["DeckRead"]["steps"][number]) => {
+      if (step.kind === "note") {
+        expectTypeOf(step).toEqualTypeOf<Defaults["Note"]>();
+        return step.text;
+      }
+      expectTypeOf(step).toEqualTypeOf<Defaults["Pause"]>();
+      return String(step.seconds);
+    };
+    expect(textOf({ kind: "note", text: "a" })).toBe("a");
+    expect(textOf({ kind: "pause", seconds: 3 })).toBe("3");
   });
 });

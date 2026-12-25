@@ -379,7 +379,7 @@ export interface components {
     DeckCreate: {
       name: string;
       parent_id?: string | null;
-      tags: string[];
+      tags?: string[];
     };
     DeckRead: {
       children: components["schemas"]["DeckRead"][];
@@ -404,8 +404,7 @@ export interface components {
     };
     "Note-Input": {
       content: components["schemas"]["Text"] | components["schemas"]["Cloze"];
-      either?:
-        components["schemas"]["Text"] | components["schemas"]["Cloze"] | null;
+      either?: components["schemas"]["Text"] | components["schemas"]["Cloze"] | null;
       extra: {
         [key: string]: unknown;
       };
@@ -418,8 +417,7 @@ export interface components {
     };
     "Note-Output": {
       content: components["schemas"]["Text"] | components["schemas"]["Cloze"];
-      either?:
-        components["schemas"]["Text"] | components["schemas"]["Cloze"] | null;
+      either?: components["schemas"]["Text"] | components["schemas"]["Cloze"] | null;
       extra: {
         [key: string]: unknown;
       };

@@ -1,3 +1,5 @@
 pnpm-lock.yaml
 CHANGELOG.md
 openapi/openapi.json
+src/lib/api/schema.d.ts
+tests/unit/api-types/*.schema.ts
