@@ -8,6 +8,14 @@ import createClient, {
   type ParseAs,
 } from "openapi-fetch";
 
+import { redirect } from "next/navigation";
+
+import {
+  CSRF_HEADER,
+  forgetCsrfToken,
+  sendWithCsrf,
+  type ApiResult,
+} from "@/lib/api/csrf";
 import {
   ApiCallError,
   errorsWithoutResponseText,
@@ -16,6 +24,8 @@ import {
 import type { paths } from "@/lib/api/schema";
 import { forwardSession } from "@/lib/api/session";
 import { apiInternalUrl } from "@/lib/env";
+import { replacePage } from "@/lib/navigation";
+import { LOGIN_PATH } from "@/lib/paths";
 
 type HttpMethod = "get" | "post" | "put" | "patch" | "delete";
 type MediaType = `${string}/${string}`;
@@ -51,7 +61,12 @@ export type ApiClient = {
   [Method in HttpMethod as Uppercase<Method>]: ApiMethod<Method>;
 };
 
-type Destination = { origin: string; middleware: Middleware[] };
+type Destination = {
+  origin: string;
+  middleware: Middleware[];
+  needsCsrfToken: boolean;
+  leaveExpiredSession: () => void;
+};
 
 type UncheckedInit = { parseAs?: unknown } & Record<string, unknown>;
 
@@ -59,12 +74,40 @@ type UncheckedRequest = (
   method: string,
   path: string,
   init: Record<string, unknown>,
-) => Promise<unknown>;
+) => Promise<ApiResult>;
+
+const LOGIN_CALL_PATH = "/api/v1/auth/login";
+const SESSION_CALL: Call = { method: "GET", schemaPath: "/api/v1/auth/me" };
 
 function destination(): Destination {
   return typeof window === "undefined"
-    ? { origin: apiInternalUrl(process.env), middleware: [forwardSession] }
-    : { origin: window.location.origin, middleware: [] };
+    ? {
+        origin: apiInternalUrl(process.env),
+        middleware: [forwardSession],
+        needsCsrfToken: false,
+        leaveExpiredSession: () => redirect(LOGIN_PATH),
+      }
+    : {
+        origin: window.location.origin,
+        middleware: [],
+        needsCsrfToken: true,
+        leaveExpiredSession: () => {
+          forgetCsrfToken();
+          replacePage(LOGIN_PATH);
+        },
+      };
+}
+
+function onlyOwnCsrfToken(token: string | undefined): Middleware {
+  return {
+    onRequest({ request }) {
+      request.headers.delete(CSRF_HEADER);
+      if (token !== undefined) {
+        request.headers.set(CSRF_HEADER, token);
+      }
+      return request;
+    },
+  };
 }
 
 function onlyToOrigin(origin: string, call: Call): Middleware {
@@ -93,11 +136,12 @@ function safePathSerializer(call: Call): typeof defaultPathSerializer {
   };
 }
 
-async function send(
+async function sendOnce(
   { origin, middleware }: Destination,
   call: Call,
-  init: UncheckedInit = {},
-): Promise<unknown> {
+  init: UncheckedInit,
+  csrfToken?: string,
+): Promise<ApiResult> {
   if (init.parseAs === "stream") {
     throw new ApiCallError(call, "cannot be read as a stream");
   }
@@ -121,6 +165,7 @@ async function send(
         markBuilt,
         errorsWithoutResponseText(call),
         onlyToOrigin(origin, call),
+        onlyOwnCsrfToken(csrfToken),
         ...middleware,
       ],
     });
@@ -129,6 +174,26 @@ async function send(
       ? error
       : new ApiCallError(call, "could not be built");
   }
+}
+
+async function send(
+  to: Destination,
+  call: Call,
+  init: UncheckedInit = {},
+): Promise<ApiResult> {
+  const isLogin = call.schemaPath === LOGIN_CALL_PATH;
+  const isUnsafe = call.method !== "GET";
+  const result =
+    to.needsCsrfToken && isUnsafe && !isLogin
+      ? await sendWithCsrf(
+          (csrfToken) => sendOnce(to, call, init, csrfToken),
+          () => sendOnce(to, SESSION_CALL, {}),
+        )
+      : await sendOnce(to, call, init);
+  if (result.response.status === 401 && !isLogin) {
+    to.leaveExpiredSession();
+  }
+  return result;
 }
 
 function method<Method extends HttpMethod>(

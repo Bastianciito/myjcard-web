@@ -226,6 +226,24 @@ describe("WP-010 one openapi-fetch client on the server", () => {
     );
   });
 
+  it("wp008_a_401_on_the_server_redirects_to_login", async () => {
+    api.answerWith((_request, response) => {
+      response.writeHead(401, { "content-type": "application/problem+json" });
+      response.end('{"code":"unauthorized"}');
+    });
+    const failure = await failureOf(apiClient().GET("/api/v1/healthz"));
+    expect(failure).toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/login;307;",
+    });
+  });
+
+  it("wp008_the_server_never_keeps_a_csrf_token", async () => {
+    const post = apiClient().POST as unknown as UncheckedCall;
+    await post("/api/v1/decks", { headers: { "x-csrf-token": "caller" } });
+    expect(api.requests.map(({ url }) => url)).toEqual(["/api/v1/decks"]);
+    expect(api.requests[0]?.headers).not.toHaveProperty("x-csrf-token");
+  });
+
   it.each([
     [204, {}],
     [200, {}],
