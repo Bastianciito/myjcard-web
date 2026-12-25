@@ -26,6 +26,7 @@ const context = {
 
 describe("AC8 instrumentation.ts", () => {
   beforeEach(() => {
+    vi.stubEnv("MYJCARD_API_INTERNAL_URL", "http://api:8000");
     registerOTel.mockClear();
     error.mockClear();
   });

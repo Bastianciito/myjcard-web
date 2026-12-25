@@ -2,7 +2,12 @@ import { isSpanContextValid, trace } from "@opentelemetry/api";
 import pino, { type DestinationStream, type LogFn, type Logger } from "pino";
 
 import { deploymentEnv, logLevel, type Env } from "@/lib/env";
-import { REDACTION_FAILED_EVENT, redactFields, redactLine } from "@/lib/redact";
+import {
+  principalText,
+  REDACTION_FAILED_EVENT,
+  redactFields,
+  redactLine,
+} from "@/lib/redact";
 import { SERVICE_NAME } from "@/lib/service";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -67,7 +72,10 @@ export function createLogger({
       level: (label: string) => ({ level: label }),
       log: redactFields,
     },
-    serializers: { err: serializeRedactedError },
+    serializers: {
+      err: serializeRedactedError,
+      principal: principalText,
+    },
     mixin: traceContext,
     hooks: { logMethod: logOrReportFailure, streamWrite: redactLine },
   };

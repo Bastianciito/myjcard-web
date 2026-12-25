@@ -30,6 +30,7 @@ import {
 } from "./otlp-receiver";
 
 function stubOtel(receiver: Receiver, disabled: string, protocol: string) {
+  vi.stubEnv("MYJCARD_API_INTERNAL_URL", "http://127.0.0.1:9");
   vi.stubEnv("OTEL_SDK_DISABLED", disabled);
   vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", receiver.url);
   vi.stubEnv("OTEL_EXPORTER_OTLP_PROTOCOL", protocol);

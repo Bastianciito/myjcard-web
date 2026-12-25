@@ -2,7 +2,7 @@
 
 Web client of myjcard, a personal spaced-repetition web app. Next.js (App Router), React and TypeScript, styled with Tailwind CSS and shadcn/ui.
 
-Status: skeleton. It renders a home page and wires the tooling, logging, tracing and the Content Security Policy; screens arrive in later work.
+Status: it has the login, a small home page and the way out; the other screens arrive in later work.
 
 ## Requirements
 
@@ -40,11 +40,19 @@ There are no `NEXT_PUBLIC_*` variables: the browser always calls the relative `/
 
 `just dev` serves `https://localhost:3000`, bound to `localhost` only, with the certificate in `certificates/localhost.pem` and `certificates/localhost-key.pem` (ignored by Git). Next never downloads `mkcert`: install it with Homebrew, run `mkcert -install` once to trust its local certificate authority, then `mkcert -key-file certificates/localhost-key.pem -cert-file certificates/localhost.pem localhost 127.0.0.1 ::1`. In development the CSP adds only `'unsafe-eval'` to `script-src` for React's dev tooling.
 
-`LOG_LEVEL` and `OTEL_SDK_DISABLED` ignore case and surrounding spaces; an empty value counts as unset. An invalid `LOG_LEVEL` stops the server from serving pages at start-up.
+`LOG_LEVEL` and `OTEL_SDK_DISABLED` ignore case and surrounding spaces; an empty value counts as unset. `LOG_LEVEL` and `MYJCARD_API_INTERNAL_URL` are checked at start-up: if the first is invalid, or the second is invalid or missing, the server answers 500 to every page.
 
 Any `OTEL_SDK_DISABLED` value other than `true` leaves tracing on. Spans go to `OTEL_EXPORTER_OTLP_ENDPOINT` over HTTP/protobuf, and every string in a span is cut at its first `?`, so no query string is exported.
 
-The server sends `traceparent` only to the origin in `MYJCARD_API_INTERNAL_URL`. Without that variable it sends it nowhere, and an invalid one stops the server at start-up while tracing is on.
+The server sends `traceparent` only to the origin in `MYJCARD_API_INTERNAL_URL`.
+
+## Login
+
+- `src/proxy.ts` sends every page without the `__Host-session` cookie to `/login`, without a return address. This is a convenience: the API decides on each request. The proxy never takes anyone away from `/login`, so a cookie that the API no longer accepts causes no loop.
+- A form sent before React has loaded reaches the proxy, which drops it and shows `/login` with an explanation. The password never reaches the page, the URL or a log.
+- After any 401, except the one of a wrong password, the client loads `/login` as a new page, which empties everything held in memory. On the server it redirects.
+- The client adds the CSRF token to every `POST`, `PUT`, `PATCH` and `DELETE` of the browser except the login, and callers never handle it. It lives only in memory and comes from `GET /api/v1/auth/me`. After `csrf_invalid` the client reads it again and repeats the call once. A Server Component must never pass it to a Client Component, because it would end up in the HTML.
+- A healthcheck must call `/login`: it needs no session or API, and answers 500 when `LOG_LEVEL` or `MYJCARD_API_INTERNAL_URL` is invalid, or the second is missing.
 
 ## API client
 
@@ -57,7 +65,7 @@ The server sends `traceparent` only to the origin in `MYJCARD_API_INTERNAL_URL`.
 
 It refuses FastAPI's default 422 answer (`HTTPValidationError`), which FastAPI adds to every route with parameters or a body, because a field of its schema has no type. Such a route must declare `Problem` for 422 in `myjcard-api`.
 
-A field with a default, which the contract does not list as required, is typed by who uses its component, directly or through other components:
+A field with a default, which the contract does not list as required, is typed by who uses its component, directly or through other components. FastAPI leaves a default of `None` out of the contract, so such a field is always optional:
 
 | Used by                                 | The field is | Because                                                                      |
 | --------------------------------------- | ------------ | ---------------------------------------------------------------------------- |
@@ -79,12 +87,12 @@ const { data, error } = await apiClient().GET("/api/v1/healthz");
 
 ## Recipes
 
-| Recipe             | Does                                                                                                                |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `just check`       | Lockfile guard, frozen install, eslint, prettier, `tsc`, generated API types, vitest with 70 % coverage, pre-commit |
-| `just build`       | `next build` with `output: "standalone"`                                                                            |
-| `just image`       | Builds `myjcard-web:local`                                                                                          |
-| `just image-check` | Builds the image and runs it read-only as `node`, checking the home page and its CSP nonce                          |
+| Recipe             | Does                                                                                                                   |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `just check`       | Lockfile guard, frozen install, eslint, prettier, `tsc`, generated API types, vitest with 70 % coverage, pre-commit    |
+| `just build`       | `next build` with `output: "standalone"`                                                                               |
+| `just image`       | Builds `myjcard-web:local`                                                                                             |
+| `just image-check` | Builds the image and runs it read-only as `node`, checking the redirect to the login, the login page and its CSP nonce |
 
 `just check` fails if `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` or a Bun lockfile appears, and if any comment reaches the code or configuration. The shared `no-comments` hook of [`myjcard-ci`](https://github.com/Bastianciito/myjcard-ci) checks configuration, scripts and styles, and its `no-private-files` hook refuses agent guides and internal documents. For JavaScript and TypeScript, the local eslint rule `local/no-comments` accepts only a one-line `// eslint-disable-next-line <rule> -- <reason>` (never naming `local/no-comments`), `// @ts-expect-error <reason>` and the shebang. `just lint` also runs `eslint --config eslint.comments.config.mjs --no-inline-config .`, which runs only `local/no-comments` over the same files and ignores every inline ESLint directive, so no `eslint-disable` comment can switch the rule off.
 

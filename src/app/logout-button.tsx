@@ -1,0 +1,43 @@
+"use client";
+
+import { useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { logOut, type LogoutOutcome } from "@/lib/auth";
+import { replacePage } from "@/lib/navigation";
+import { LOGIN_PATH } from "@/lib/paths";
+import { messages } from "@/messages/es";
+
+export function LogoutButton() {
+  const [state, setState] = useState<LogoutOutcome | "sending">();
+
+  async function leave() {
+    if (state === "sending") {
+      return;
+    }
+    setState("sending");
+    const outcome = await logOut();
+    if (outcome === "done") {
+      replacePage(LOGIN_PATH);
+    } else {
+      setState(outcome);
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <Button
+        variant="outline"
+        size="lg"
+        aria-disabled={state === "sending"}
+        onClick={leave}
+      >
+        {state === "sending" ? messages.home.signingOut : messages.home.signOut}
+      </Button>
+      <p role="alert" className="text-sm text-destructive">
+        {state === "refused" && messages.home.signOutRefused}
+        {state === "unavailable" && messages.home.signOutFailed}
+      </p>
+    </div>
+  );
+}

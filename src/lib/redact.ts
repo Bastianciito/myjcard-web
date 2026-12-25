@@ -1,3 +1,4 @@
+import { isPrincipalText, Principal } from "@/lib/principal";
 import { SERVICE_NAME } from "@/lib/service";
 
 export const REDACTED = "[REDACTED]";
@@ -38,6 +39,12 @@ export const SENSITIVE_KEY_PARTS: readonly string[] = Object.freeze([
 ]);
 
 type Fields = Record<string, unknown>;
+
+const PRINCIPAL_KEY = "principal";
+
+export function principalText(value: unknown): string {
+  return value instanceof Principal ? value.toString() : REDACTED;
+}
 
 type Walk = { depth: number; ancestors: WeakSet<object> };
 
@@ -104,7 +111,10 @@ function entries(value: object): [string, unknown][] {
 function redactObject(value: object, next: Walk): Fields {
   const result: Fields = Object.create(null) as Fields;
   for (const [key, field] of entries(value)) {
-    result[key] = isSensitiveKey(key) ? REDACTED : redactValue(field, next);
+    result[key] =
+      isSensitiveKey(key) || compactKey(key) === PRINCIPAL_KEY
+        ? REDACTED
+        : redactValue(field, next);
   }
   return result;
 }
@@ -140,13 +150,28 @@ function redactValue(value: unknown, walk: Walk): unknown {
   return read(() => redactReference(value, walk));
 }
 
-export function redactFields(fields: object): Fields {
+function redactRoot(
+  fields: object,
+  isTrustedPrincipal: (value: unknown) => boolean,
+): Fields {
   const redacted = redactValue(fields, { depth: 0, ancestors: new WeakSet() });
-  return typeof redacted === "object" &&
-    redacted !== null &&
-    !Array.isArray(redacted)
-    ? (redacted as Fields)
-    : { value: redacted };
+  if (
+    typeof redacted !== "object" ||
+    redacted === null ||
+    Array.isArray(redacted)
+  ) {
+    return { value: redacted };
+  }
+  const result = redacted as Fields;
+  const principal = read(() => (fields as Fields)[PRINCIPAL_KEY]);
+  if (Object.hasOwn(result, PRINCIPAL_KEY) && isTrustedPrincipal(principal)) {
+    result[PRINCIPAL_KEY] = principal;
+  }
+  return result;
+}
+
+export function redactFields(fields: object): Fields {
+  return redactRoot(fields, (value) => value instanceof Principal);
 }
 
 function redactionFailedLine(): Fields {
@@ -160,7 +185,7 @@ function redactionFailedLine(): Fields {
 
 export function redactLine(line: string): string {
   try {
-    return `${JSON.stringify(redactFields(JSON.parse(line) as object))}\n`;
+    return `${JSON.stringify(redactRoot(JSON.parse(line) as object, isPrincipalText))}\n`;
   } catch {
     return `${JSON.stringify(redactionFailedLine())}\n`;
   }

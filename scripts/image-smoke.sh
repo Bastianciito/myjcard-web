@@ -7,22 +7,24 @@ invalid_name="myjcard-web-smoke-invalid-$$"
 receiver_name="myjcard-web-smoke-otlp-$$"
 traced_name="myjcard-web-smoke-traced-$$"
 capability_name="myjcard-web-smoke-capability-$$"
+containers=("$name" "$invalid_name" "$invalid_name-no-api" "$invalid_name-bad-api" "$traced_name" "$receiver_name" "$capability_name")
 work="$(mktemp -d)"
 
 cleanup() {
-  docker rm --force --volumes "$name" "$invalid_name" "$traced_name" "$receiver_name" "$capability_name" >/dev/null 2>&1 || true
+  docker rm --force --volumes "${containers[@]}" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
 
 fail() {
   printf 'image smoke test failed: %s\n' "$1" >&2
-  for container in "$name" "$invalid_name" "$traced_name" "$receiver_name" "$capability_name"; do
+  for container in "${containers[@]}"; do
     docker logs "$container" >&2 2>/dev/null || true
   done
   exit 1
 }
 
+session=(--header 'cookie: __Host-session=smoke')
 hardening=(--read-only --cap-drop ALL --security-opt "no-new-privileges:true")
 
 run_hardened() {
@@ -30,6 +32,7 @@ run_hardened() {
   shift
   docker run --detach --name "$container" "${hardening[@]}" \
     --publish 127.0.0.1::3000 \
+    --env MYJCARD_API_INTERNAL_URL=http://127.0.0.1:9 \
     --env MYJCARD_ENV=ci \
     --env OTEL_SDK_DISABLED=true \
     "$@" "$image" >/dev/null
@@ -52,6 +55,7 @@ run_otlp_receiver() {
 run_traced() {
   docker run --detach --name "$traced_name" "${hardening[@]}" \
     --network "container:$receiver_name" \
+    --env MYJCARD_API_INTERNAL_URL=http://127.0.0.1:9 \
     --env MYJCARD_ENV=ci \
     --env OTEL_SDK_DISABLED=false \
     --env OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 \
@@ -179,24 +183,36 @@ for _ in $(seq 1 60); do
 done
 [[ "$ready" == true ]] || fail "server did not log readiness within 30 s"
 
-status="$(fetch / "$work/home.headers" "$work/home.html")"
-[[ "$status" == 200 ]] || fail "home page answered $status instead of 200"
-fetch / "$work/again.headers" /dev/null >/dev/null
+status="$(fetch / "$work/redirect.headers" /dev/null)"
+[[ "$status" == 303 ]] || fail "home page answered $status instead of 303 without a session"
+tr -d '\r' <"$work/redirect.headers" | grep -qix 'location: /login' || fail "home page does not lead to /login without a session"
+has_csp_nonce "$work/redirect.headers" || fail "redirect to /login has no CSP"
 
-first_nonce="$(nonce_of "$work/home.headers")"
-[[ -n "$first_nonce" ]] || fail "home page has no CSP nonce"
+status="$(fetch /login "$work/login.headers" "$work/login.html")"
+[[ "$status" == 200 ]] || fail "login page answered $status instead of 200"
+grep -Eq '<form[^>]* method="post"' "$work/login.html" || fail "login form does not use method post"
+[[ "$(fetch /login "$work/expired.headers" /dev/null "${session[@]}")" == 200 ]] || fail "login page is closed to a visitor with a cookie"
+status="$(fetch /login "$work/early.headers" "$work/early.html" --location --data 'username=ana&password=PASSWORD_LEAK')"
+[[ "$status" == 200 ]] || fail "a login form sent without JavaScript answered $status"
+tr -d '\r' <"$work/early.headers" | grep -qix 'location: /login?sent=early' || fail "a login form sent without JavaScript is not explained"
+! grep -q 'PASSWORD_LEAK' "$work/early.headers" "$work/early.html" || fail "a password sent without JavaScript came back"
+! logs_match "$name" 'PASSWORD_LEAK' || fail "a password reached the log"
+fetch /login "$work/again.headers" /dev/null >/dev/null
+
+first_nonce="$(nonce_of "$work/login.headers")"
+[[ -n "$first_nonce" ]] || fail "login page has no CSP nonce"
 [[ "$first_nonce" != "$(nonce_of "$work/again.headers")" ]] || fail "CSP nonce repeats across requests"
-grep -qi "^content-security-policy: default-src 'self'; script-src 'self' 'nonce-[A-Za-z0-9+/=]*'; img-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" "$work/home.headers" ||
+grep -qi "^content-security-policy: default-src 'self'; script-src 'self' 'nonce-[A-Za-z0-9+/=]*'; img-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" "$work/login.headers" ||
   fail "CSP does not match §8.6"
-! grep -qi 'unsafe' "$work/home.headers" || fail "production CSP contains an unsafe source"
-! grep -qi '^x-powered-by' "$work/home.headers" || fail "x-powered-by header is present"
-grep -q "nonce=\"${first_nonce}\"" "$work/home.html" || fail "page scripts do not carry the response nonce"
-script_tags="$(grep -o '<script[^>]*>' "$work/home.html" || true)"
-[[ -n "$script_tags" ]] || fail "home page has no script tags"
+! grep -qi 'unsafe' "$work/login.headers" || fail "production CSP contains an unsafe source"
+! grep -qi '^x-powered-by' "$work/login.headers" || fail "x-powered-by header is present"
+grep -q "nonce=\"${first_nonce}\"" "$work/login.html" || fail "page scripts do not carry the response nonce"
+script_tags="$(grep -o '<script[^>]*>' "$work/login.html" || true)"
+[[ -n "$script_tags" ]] || fail "login page has no script tags"
 unsigned_tags="$(grep -v 'nonce=' <<<"$script_tags" || true)"
 [[ -z "$unsigned_tags" ]] || fail "a script tag has no nonce: ${unsigned_tags%%$'\n'*}"
 
-stylesheet="$(grep -o '/_next/static/[^"]*\.css' "$work/home.html" | head -n 1)"
+stylesheet="$(grep -o '/_next/static/[^"]*\.css' "$work/login.html" | head -n 1)"
 [[ -n "$stylesheet" ]] || fail "page links no stylesheet"
 [[ "$(fetch "$stylesheet" "$work/css.headers" "$work/page.css")" == 200 ]] || fail "stylesheet $stylesheet is not served"
 for utility in '.min-h-dvh{min-height:100dvh}' '.bg-primary{background-color:var(--primary)}' '.text-muted-foreground{'; do
@@ -205,13 +221,13 @@ done
 [[ "$(fetch /robots.txt "$work/robots.headers" /dev/null)" == 200 ]] || fail "public/robots.txt is not served"
 
 for path in /favicon.ico /api/v1/decks /api /missing; do
-  [[ "$(fetch "$path" "$work/404.headers" "$work/404.html")" == 404 ]] || fail "$path did not answer 404"
+  [[ "$(fetch "$path" "$work/404.headers" "$work/404.html" "${session[@]}")" == 404 ]] || fail "$path did not answer 404"
   has_csp_nonce "$work/404.headers" || fail "404 page for $path has no CSP"
 done
 
 for header in 'purpose: prefetch' 'next-router-prefetch: 1'; do
   fetch /missing "$work/prefetch.headers" "$work/prefetch.html" \
-    --header "$header" --header "content-security-policy: script-src 'nonce-attacker'" >/dev/null
+    "${session[@]}" --header "$header" --header "content-security-policy: script-src 'nonce-attacker'" >/dev/null
   has_csp_nonce "$work/prefetch.headers" || fail "prefetch request ($header) got no CSP"
   ! grep -q 'attacker' "$work/prefetch.headers" "$work/prefetch.html" || fail "client CSP nonce was reused ($header)"
 done
@@ -241,34 +257,38 @@ for _ in $(seq 1 10); do
   sleep 0.2
 done
 
-run_hardened "$invalid_name" --env LOG_LEVEL=verbose
-base="http://127.0.0.1:$(docker port "$invalid_name" 3000/tcp | head -n 1 | sed 's/.*://')"
-rejected=false
-for _ in $(seq 1 60); do
-  status="$(curl --silent --output /dev/null --write-out '%{http_code}' "${base}/" || true)"
-  if [[ "$status" == 200 ]]; then
-    fail "server served pages with an invalid LOG_LEVEL"
-  fi
-  if logs_match "$invalid_name" 'LOG_LEVEL must be one of'; then
-    rejected=true
-    break
-  fi
-  sleep 0.5
-done
-[[ "$rejected" == true ]] || fail "invalid LOG_LEVEL was not reported"
-[[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "${base}/")" == 500 ]] ||
-  fail "server with an invalid LOG_LEVEL did not refuse requests"
+check_refused() {
+  local container="$1" setting="$2" rejected=false address status
+  run_hardened "$container" --env "$setting"
+  address="http://127.0.0.1:$(docker port "$container" 3000/tcp | head -n 1 | sed 's/.*://')/login"
+  for _ in $(seq 1 60); do
+    status="$(curl --silent --output /dev/null --write-out '%{http_code}' "$address" || true)"
+    [[ "$status" != 200 ]] || fail "server served pages with $setting"
+    if logs_match "$container" "${setting%%=*} must be"; then
+      rejected=true
+      break
+    fi
+    sleep 0.5
+  done
+  [[ "$rejected" == true ]] || fail "$setting was not reported"
+  [[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "$address")" == 500 ]] ||
+    fail "server with $setting did not refuse requests"
+}
+
+check_refused "$invalid_name" LOG_LEVEL=verbose
+check_refused "$invalid_name-no-api" MYJCARD_API_INTERNAL_URL=
+check_refused "$invalid_name-bad-api" MYJCARD_API_INTERNAL_URL=api:8000
 
 run_otlp_receiver
 wait_for_log "$receiver_name" 'receiver ready' || fail "OTLP receiver did not start"
 run_traced
 wait_for_log "$traced_name" 'Ready in' || fail "traced server did not log readiness within 30 s"
 base="http://127.0.0.1:$(docker port "$receiver_name" 3000/tcp | head -n 1 | sed 's/.*://')"
-for path in '/?q=QUERY_LEAK' '/missing?q=QUERY_LEAK' '/api/v1/notes?q=QUERY_LEAK' '/_next/image?url=%2FQUERY_LEAK' '/?_rsc=QUERY_LEAK'; do
-  fetch "$path" /dev/null /dev/null --header 'referer: https://localhost/?q=QUERY_LEAK' >/dev/null
-  fetch "$path" /dev/null /dev/null --header 'rsc: 1' >/dev/null
+for path in '/?q=QUERY_LEAK' '/login?q=QUERY_LEAK' '/missing?q=QUERY_LEAK' '/api/v1/notes?q=QUERY_LEAK' '/_next/image?url=%2FQUERY_LEAK' '/?_rsc=QUERY_LEAK'; do
+  fetch "$path" /dev/null /dev/null "${session[@]}" --header 'referer: https://localhost/?q=QUERY_LEAK' >/dev/null
+  fetch "$path" /dev/null /dev/null "${session[@]}" --header 'rsc: 1' >/dev/null
 done
-fetch /last-traced-request /dev/null /dev/null >/dev/null
+fetch /last-traced-request /dev/null /dev/null "${session[@]}" >/dev/null
 wait_for_log "$receiver_name" '^/v1/traces .*http\.target.*/last-traced-request' ||
   fail "no span reached the OTLP receiver with OTEL_SDK_DISABLED=false"
 logs_match "$receiver_name" 'http\.target.*/missing' || fail "earlier requests were not traced"

@@ -118,9 +118,19 @@ describe("AC4 environment variables of §16.7", () => {
   });
 
   it("ac4_server_env_is_validated_eagerly", () => {
-    expect(() => validateServerEnv({ LOG_LEVEL: "verbose" })).toThrow(
+    const env = { MYJCARD_API_INTERNAL_URL: "http://api:8000" };
+    expect(() => validateServerEnv({ ...env, LOG_LEVEL: "verbose" })).toThrow(
       /LOG_LEVEL/,
     );
-    expect(() => validateServerEnv({})).not.toThrow();
+    expect(() => validateServerEnv(env)).not.toThrow();
   });
+
+  it.each([undefined, "", "api:8000", "http://api:8000/api"])(
+    "wp008_the_api_address_is_validated_at_start %j",
+    (value) => {
+      expect(() =>
+        validateServerEnv({ MYJCARD_API_INTERNAL_URL: value }),
+      ).toThrow(/^MYJCARD_API_INTERNAL_URL must be/);
+    },
+  );
 });

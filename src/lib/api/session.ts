@@ -1,15 +1,6 @@
 import type { Middleware } from "openapi-fetch";
 
-const SESSION_PREFIX = "__Host-session=";
-const LEADING_COOKIE_SPACE = /^[ \t]+/;
-
-function sessionPair(cookieHeader: string | null): string | undefined {
-  const pairs = (cookieHeader ?? "")
-    .split(";")
-    .map((pair) => pair.replace(LEADING_COOKIE_SPACE, ""))
-    .filter((pair) => pair.startsWith(SESSION_PREFIX));
-  return pairs.length === 1 ? pairs[0] : undefined;
-}
+import { sessionPair } from "@/lib/session-cookie";
 
 export const forwardSession: Middleware = {
   async onRequest({ request }) {
