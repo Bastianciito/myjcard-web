@@ -1,8 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-import { API_ORIGIN, WEB_ORIGIN } from "./tests/e2e/ports";
-
-const { port, hostname } = new URL(WEB_ORIGIN);
+import { API_ORIGIN, NEXT_PORT, WEB_ORIGIN } from "./tests/e2e/ports";
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -11,14 +9,18 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   reporter: "list",
-  use: { baseURL: WEB_ORIGIN, trace: "retain-on-failure" },
+  use: {
+    baseURL: WEB_ORIGIN,
+    ignoreHTTPSErrors: true,
+    trace: "retain-on-failure",
+  },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "webkit", use: { ...devices["Desktop Safari"] } },
   ],
   webServer: {
-    command: `pnpm build && pnpm exec next start --hostname ${hostname} --port ${port}`,
-    url: `${WEB_ORIGIN}/login`,
+    command: `pnpm build && pnpm exec next start --hostname 127.0.0.1 --port ${NEXT_PORT}`,
+    url: `http://127.0.0.1:${NEXT_PORT}/login`,
     reuseExistingServer: false,
     timeout: 180_000,
     env: {

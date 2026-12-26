@@ -42,7 +42,10 @@ export const test = base.extend<{ api: Api }>({
       const { pathname, search } = new URL(route.request().url());
       const response = await route.fetch({
         url: `${API_ORIGIN}${pathname}${search}`,
-        headers: await route.request().allHeaders(),
+        headers: {
+          ...(await route.request().allHeaders()),
+          cookie: `__Host-session=${session}`,
+        },
       });
       await route.fulfill({ response });
     });

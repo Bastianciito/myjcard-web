@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage } from "node:http";
 
 import { answer, sampleState, type FakeState } from "../support/fake-api";
+import { startHttpsFront } from "./https-front";
 import { API_PORT } from "./ports";
 
 const CONTROL = "/__test__/";
@@ -15,7 +16,7 @@ async function bodyOf(request: IncomingMessage): Promise<unknown> {
   return text === "" ? undefined : (JSON.parse(text) as unknown);
 }
 
-export default async function startFakeApi() {
+export default async function startServers() {
   const states = new Map<string, FakeState>();
   const changes = new Map<string, object[]>();
 
@@ -64,9 +65,10 @@ export default async function startFakeApi() {
     server.once("error", reject);
     server.listen(API_PORT, "127.0.0.1", resolve);
   });
-  return () =>
-    new Promise<void>((resolve) => {
-      server.closeAllConnections();
-      server.close(() => resolve());
-    });
+  const stopFront = await startHttpsFront();
+  return async () => {
+    await stopFront();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  };
 }
