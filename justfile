@@ -40,6 +40,12 @@ api-types: (_require "pnpm")
 test: (_require "pnpm")
     pnpm test
 
+browsers: (_require "pnpm")
+    pnpm exec playwright install chromium webkit
+
+e2e: (_require "pnpm")
+    pnpm test:e2e
+
 precommit: (_require "pre-commit")
     pre-commit run --all-files
 
