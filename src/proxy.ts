@@ -26,13 +26,22 @@ function seeOther(request: NextRequest, path: string): NextResponse {
   return NextResponse.redirect(new URL(path, request.url), SEE_OTHER);
 }
 
+function isDecodable(path: string): boolean {
+  try {
+    decodeURIComponent(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function respond(
   request: NextRequest,
   nonce: string,
   policy: string,
 ): NextResponse {
   const { pathname } = request.nextUrl;
-  if (IMAGE_OPTIMIZER.test(pathname)) {
+  if (IMAGE_OPTIMIZER.test(pathname) || !isDecodable(pathname)) {
     return new NextResponse(null, { status: 404 });
   }
   if (LOGIN.test(pathname) && request.method === "POST") {

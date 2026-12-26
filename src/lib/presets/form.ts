@@ -83,7 +83,8 @@ const NEW_PRESET: Draft = {
   fsrs_params: "",
 };
 
-const NUMBER = /^-?\d+(?:[.,]\d+)?$/;
+const WHOLE_NUMBER = /^\d+$/;
+const DECIMAL = /^-?\d+(?:[.,]\d+)?(?:e[+-]?\d+)?$/i;
 const BRACKETS = /[[\]]/g;
 
 export function newDraft(): Draft {
@@ -112,9 +113,15 @@ export function draftOf(preset: Preset): Draft {
   };
 }
 
-function parseNumber(text: string): number | undefined {
+function parseWholeNumber(text: string): number | undefined {
   const trimmed = text.trim();
-  const value = NUMBER.test(trimmed) ? Number(trimmed.replace(",", ".")) : NaN;
+  const value = WHOLE_NUMBER.test(trimmed) ? Number(trimmed) : NaN;
+  return Number.isSafeInteger(value) ? value : undefined;
+}
+
+function parseDecimal(text: string): number | undefined {
+  const trimmed = text.trim();
+  const value = DECIMAL.test(trimmed) ? Number(trimmed.replace(",", ".")) : NaN;
   return Number.isFinite(value) ? value : undefined;
 }
 
@@ -124,7 +131,7 @@ function parseWeights(text: string): number[] | null | undefined {
     return null;
   }
   const weights = parts.map((part) =>
-    part.includes(",") ? undefined : parseNumber(part),
+    part.includes(",") ? undefined : parseDecimal(part),
   );
   return weights.includes(undefined) ? undefined : (weights as number[]);
 }
@@ -133,8 +140,9 @@ function parse(kind: Definition["kind"], value: string | boolean): unknown {
   const text = String(value);
   switch (kind) {
     case "integer":
+      return parseWholeNumber(text);
     case "decimal":
-      return parseNumber(text);
+      return parseDecimal(text);
     case "steps":
       return parseSteps(text);
     case "weights":

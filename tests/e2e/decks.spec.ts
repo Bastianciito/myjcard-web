@@ -151,7 +151,6 @@ test("wp110_ac7_a_deck_is_created_and_deleted_with_the_keyboard", async ({
   api,
   browserName,
 }) => {
-  void api;
   const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
   const tabTo = async (name: string) => {
     const target = page.getByRole("button", { name, exact: true });
@@ -178,7 +177,34 @@ test("wp110_ac7_a_deck_is_created_and_deleted_with_the_keyboard", async ({
   await page.keyboard.press("Enter");
   await page.keyboard.type("Alemán");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("group", { name: "Alemán" })).toBeVisible();
+  const created = page.getByRole("group", { name: "Alemán" });
+  await expect(created).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: messages.decks.create }),
+  ).toBeFocused();
+
+  const actions = created.locator("summary");
+  await actions.focus();
+  await page.keyboard.press("Enter");
+  await tabTo(messages.common.delete);
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  const confirm = dialog.getByRole("button", { name: messages.common.delete });
+  for (let presses = 0; presses < 5; presses += 1) {
+    if (await confirm.evaluate((node) => node === document.activeElement)) {
+      break;
+    }
+    await page.keyboard.press(tab);
+  }
+  await expect(confirm).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(created).toBeHidden();
+  await expect(
+    page.getByRole("heading", { name: messages.decks.heading }),
+  ).toBeFocused();
+  const { state } = await api.read();
+  expect(state.decks.map(({ name }) => name)).not.toContain("Alemán");
 });
 
 test("wp110_ac4_the_preset_of_a_deck_is_changed_on_its_page", async ({
@@ -202,4 +228,38 @@ test("wp110_ac4_the_preset_of_a_deck_is_changed_on_its_page", async ({
   await expect(page.getByRole("status")).toHaveText(messages.deck.presetSaved);
   const { state } = await api.read();
   expect(state.decks[3]?.preset_id).toBe(uuid(901));
+});
+
+test("wp110_ac7_focus_returns_after_cancel_and_after_saving", async ({
+  page,
+  api,
+}) => {
+  void api;
+  await page.goto("/decks");
+  const deck = page.getByRole("group", { name: "Inglés" });
+  await deck.locator("summary").click();
+  const rename = deck.getByRole("button", { name: messages.decks.rename });
+  const dialog = page.getByRole("dialog");
+  const cancel = dialog.getByRole("button", { name: messages.common.cancel });
+
+  await rename.click();
+  await cancel.click();
+  await expect(rename).toBeFocused();
+
+  await rename.click();
+  await dialog.getByLabel(messages.decks.name).fill("Zulú");
+  await dialog.getByRole("button", { name: messages.common.save }).click();
+  const renamed = page.getByRole("group", { name: "Zulú" });
+  await expect(dialog).toBeHidden();
+  await expect(
+    renamed.getByRole("button", { name: messages.decks.rename }),
+  ).toBeFocused();
+
+  await renamed.getByRole("button", { name: messages.decks.move }).click();
+  await dialog
+    .getByLabel(messages.decks.destination)
+    .selectOption({ label: "Japonés" });
+  await dialog.getByRole("button", { name: messages.decks.move }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("link", { name: "Zulú" })).toBeFocused();
 });

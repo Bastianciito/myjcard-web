@@ -12,6 +12,7 @@ import DecksPage, { metadata } from "@/app/(app)/decks/page";
 import { messages } from "@/messages/es";
 
 import {
+  deck,
   emptyState,
   sampleState,
   uuid,
@@ -61,7 +62,10 @@ beforeEach(() => {
   refresh.mockReset();
   refresh.mockImplementation(() => {
     const shown = view;
-    void DecksPage().then((page) => shown.rerender(page));
+    void DecksPage().then(
+      (page) => shown.container.isConnected && shown.rerender(page),
+      () => {},
+    );
   });
 });
 
@@ -277,7 +281,7 @@ describe("WP-110 AC6 errors of a deck change", () => {
     });
     confirm(messages.common.save);
     expect(
-      await inDialog().findByText(messages.problems.deck_not_found),
+      await inDialog().findByText("El mazo «Inglés» ya no existe."),
     ).toBeDefined();
     expect(refresh).toHaveBeenCalled();
   });
@@ -379,5 +383,264 @@ describe("WP-110 AC6 errors of a deck change", () => {
     state.isExpired = true;
     confirm(messages.common.save);
     await waitFor(() => expect(replacePage).toHaveBeenCalledWith("/login"));
+  });
+});
+
+const heading = () =>
+  screen.getByRole("heading", { name: messages.decks.heading });
+const focused = (element: () => Element) =>
+  waitFor(() => expect(document.activeElement).toBe(element()));
+const newDeck = () =>
+  screen.getByRole("button", { name: messages.decks.create });
+const label = (element: Element) => element.textContent;
+
+describe("WP-110 AC7 focus returns after a dialog", () => {
+  it.each([
+    messages.decks.addSubdeck,
+    messages.decks.rename,
+    messages.decks.move,
+    messages.common.delete,
+  ])("wp110_ac7_cancel_returns_to_the_button %s", async (name) => {
+    await open();
+    const opener = action("Kanji", name);
+    fireEvent.click(opener);
+    confirm(messages.common.cancel);
+    await focused(() => opener);
+  });
+
+  it("wp110_ac7_escape_returns_to_the_button", async () => {
+    await open();
+    fireEvent.click(newDeck());
+    (dialog() as HTMLDialogElement).close();
+    await focused(newDeck);
+  });
+
+  it("wp110_ac7_a_saved_rename_returns_to_the_button", async () => {
+    await open();
+    const opener = action("Kanji", messages.decks.rename);
+    fireEvent.click(opener);
+    type(messages.decks.name, "漢字");
+    confirm(messages.common.save);
+    await closed();
+    await focused(() => opener);
+    expect(opener.isConnected).toBe(true);
+  });
+
+  it("wp110_ac7_a_new_deck_returns_to_the_button", async () => {
+    await open();
+    fireEvent.click(newDeck());
+    type(messages.decks.name, "Alemán");
+    confirm(messages.decks.createSubmit);
+    await closed();
+    await focused(newDeck);
+  });
+
+  it("wp110_ac7_after_a_move_the_deck_itself_takes_the_focus", async () => {
+    await open();
+    fireEvent.click(action("Kanji", messages.decks.move));
+    type(messages.decks.destination, uuid(4));
+    confirm(messages.decks.move);
+    await closed();
+    await focused(() => screen.getByRole("link", { name: "Kanji" }));
+  });
+
+  it("wp110_ac7_after_a_deletion_the_heading_takes_the_focus", async () => {
+    await open();
+    fireEvent.click(action("Kanji", messages.common.delete));
+    confirm(messages.common.delete);
+    await closed();
+    await focused(heading);
+    expect(screen.queryByRole("link", { name: "Kanji" })).toBeNull();
+  });
+
+  it("wp110_ac7_cancel_of_a_deck_that_is_gone_goes_to_the_heading", async () => {
+    await open();
+    fireEvent.click(action("Inglés", messages.common.delete));
+    state.decks.pop();
+    confirm(messages.common.delete);
+    await inDialog().findByText("El mazo «Inglés» ya no existe.");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("link", { name: "Inglés", hidden: true }),
+      ).toBeNull(),
+    );
+    confirm(messages.common.cancel);
+    await focused(heading);
+  });
+});
+
+describe("WP-110 AC6 changes one after another", () => {
+  it("wp110_ac6_the_next_change_uses_the_new_version_before_the_refresh", async () => {
+    await open();
+    refresh.mockReset();
+    fireEvent.click(action("Inglés", messages.decks.rename));
+    type(messages.decks.name, "English");
+    confirm(messages.common.save);
+    await closed();
+    fireEvent.click(action("English", messages.decks.move));
+    type(messages.decks.destination, uuid(1));
+    confirm(messages.decks.move);
+    await closed();
+    expect(api.changes().map(({ ifMatch }) => ifMatch)).toEqual(['"1"', '"2"']);
+    expect(state.decks[3]).toMatchObject({ parent_id: uuid(1), version: 3 });
+  });
+
+  it.each([true, false])(
+    "wp110_ac6_a_destination_deleted_meanwhile_is_named (refreshed %s)",
+    async (isRefreshed) => {
+      await open();
+      if (!isRefreshed) {
+        refresh.mockReset();
+      }
+      fireEvent.click(action("Kanji", messages.decks.move));
+      type(messages.decks.destination, uuid(4));
+      state.decks.pop();
+      confirm(messages.decks.move);
+      await inDialog().findByText("El mazo «Inglés» ya no existe.");
+      const select = inDialog().getByLabelText<HTMLSelectElement>(
+        messages.decks.destination,
+      );
+      await waitFor(() => expect(select.value).toBe(uuid(1)));
+      expect(
+        within(select).queryByRole("option", { name: "Inglés" }),
+      ).toBeNull();
+      confirm(messages.decks.move);
+      await closed();
+      expect(api.changes()).toHaveLength(1);
+    },
+  );
+
+  it("wp110_ac6_a_moved_deck_that_is_gone_is_named", async () => {
+    await open();
+    fireEvent.click(action("Kanji", messages.decks.move));
+    type(messages.decks.destination, uuid(4));
+    state.decks.splice(2, 1);
+    confirm(messages.decks.move);
+    expect(
+      await inDialog().findByText("El mazo «Kanji» ya no existe."),
+    ).toBeDefined();
+  });
+
+  it("wp110_ac6_a_parent_deleted_meanwhile_is_named_for_a_new_subdeck", async () => {
+    await open();
+    fireEvent.click(action("Inglés", messages.decks.addSubdeck));
+    type(messages.decks.name, "Verbos");
+    state.decks.pop();
+    confirm(messages.decks.createSubmit);
+    expect(
+      await inDialog().findByText("El mazo «Inglés» ya no existe."),
+    ).toBeDefined();
+  });
+
+  it("wp110_ac6_a_412_names_a_parent_that_was_not_in_the_list", async () => {
+    await open();
+    fireEvent.click(action("Kanji", messages.decks.rename));
+    type(messages.decks.name, "漢字");
+    state.decks.push(deck(50, "Nuevo", { parent_id: uuid(4) }));
+    Object.assign(state.decks[2] ?? {}, { parent_id: uuid(50), version: 2 });
+    confirm(messages.common.save);
+    await inDialog().findByText(
+      "Dentro de: antes «Japonés», ahora «Inglés::Nuevo».",
+    );
+  });
+
+  it("wp110_ac6_a_412_without_the_list_still_says_it_was_moved", async () => {
+    await open();
+    fireEvent.click(action("Kanji", messages.decks.rename));
+    type(messages.decks.name, "漢字");
+    state.decks.push(deck(50, "Nuevo"));
+    Object.assign(state.decks[2] ?? {}, { parent_id: uuid(50), version: 2 });
+    const working = globalThis.fetch;
+    vi.stubGlobal("fetch", async (request: Request) =>
+      new URL(request.url).pathname === "/api/v1/decks"
+        ? Promise.reject(new TypeError("off"))
+        : working(request),
+    );
+    confirm(messages.common.save);
+    await inDialog().findByText(
+      "Dentro de: antes «Japonés», ahora «otro mazo».",
+    );
+  });
+});
+
+describe("WP-110 AC3 the guards of a deck dialog", () => {
+  it.each([
+    [messages.decks.addSubdeck, messages.decks.createSubmit, "POST"],
+    [messages.decks.rename, messages.common.save, "PATCH"],
+    [messages.common.delete, messages.common.delete, "DELETE"],
+  ])(
+    "wp110_ac3_a_second_press_sends_nothing_more %s",
+    async (name, submit, method) => {
+      await open();
+      fireEvent.click(action("Kanji", name));
+      if (method !== "DELETE") {
+        type(messages.decks.name, "Otro");
+      }
+      const held = holdNext(method);
+      const form = dialog().querySelector("form") as HTMLFormElement;
+      expect(inDialog().getByRole("button", { name: submit })).toBeDefined();
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+      await held.release();
+      expect(api.changes()).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    [messages.decks.addSubdeck, messages.decks.createSubmit],
+    [messages.common.delete, messages.common.delete],
+  ])(
+    "wp110_ac6_after_a_failure_it_can_be_sent_again %s",
+    async (name, submit) => {
+      await open();
+      fireEvent.click(action("Inglés", name));
+      if (name !== messages.common.delete) {
+        type(messages.decks.name, "Verbos");
+      }
+      api.control.isOffline = true;
+      confirm(submit);
+      await inDialog().findByText(messages.problems.offline);
+      const button = inDialog().getByRole("button", { name: submit });
+      expect(button.getAttribute("aria-disabled")).toBe("false");
+      api.control.isOffline = false;
+      const held = holdNext(
+        name === messages.common.delete ? "DELETE" : "POST",
+      );
+      confirm(submit);
+      expect(screen.queryByText(messages.problems.offline)).toBeNull();
+      await held.release();
+      await closed();
+    },
+  );
+
+  it("wp110_ac6_a_412_refreshes_the_tree_and_the_notice_leaves_on_success", async () => {
+    await open();
+    fireEvent.click(action("Inglés", messages.decks.rename));
+    type(messages.decks.name, "English");
+    Object.assign(state.decks[3] ?? {}, { name: "Anglais", version: 2 });
+    confirm(messages.common.save);
+    await inDialog().findByText(messages.decks.changedElsewhere);
+    expect(refresh).toHaveBeenCalled();
+    expect(
+      await screen.findByRole("link", { name: "Anglais", hidden: true }),
+    ).toBeDefined();
+  });
+
+  it("wp110_ac3_destinations_are_sorted_by_full_name", async () => {
+    await open({
+      decks: [
+        deck(1, "b"),
+        deck(2, "Á", { parent_id: uuid(1) }),
+        deck(3, "a"),
+        deck(4, "x"),
+      ],
+    });
+    fireEvent.click(action("x", messages.decks.move));
+    expect(inDialog().getAllByRole("option").map(label)).toEqual([
+      messages.decks.firstLevel,
+      "a",
+      "b",
+      "b::Á",
+    ]);
   });
 });

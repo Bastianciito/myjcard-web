@@ -1,6 +1,6 @@
 import { expect, vi } from "vitest";
 
-export function holdNext(method: string) {
+export function holdNext(method: string, path = "/") {
   const working = globalThis.fetch;
   let release = () => {};
   let isArmed = true;
@@ -9,7 +9,9 @@ export function holdNext(method: string) {
   });
   const answered = vi.fn();
   vi.stubGlobal("fetch", async (request: Request) => {
-    if (!isArmed || request.method !== method) {
+    const isMatch =
+      request.method === method && new URL(request.url).pathname.includes(path);
+    if (!isArmed || !isMatch) {
       return working(request);
     }
     isArmed = false;

@@ -85,3 +85,22 @@ test("wp110_ac7_a_401_with_a_good_session_keeps_the_unsaved_text", async ({
     page.getByRole("heading", { level: 2, name: "Sin guardar" }),
   ).toBeVisible();
 });
+
+test("wp110_ac7_focus_returns_after_the_delete_dialog", async ({
+  page,
+  api,
+}) => {
+  void api;
+  await page.goto("/settings/presets");
+  const remove = page.getByRole("button", { name: "Borrar Intensivo" });
+  const dialog = page.getByRole("dialog");
+  await remove.click();
+  await dialog.getByRole("button", { name: messages.common.cancel }).click();
+  await expect(remove).toBeFocused();
+  await remove.click();
+  await dialog.getByRole("button", { name: messages.common.delete }).click();
+  await expect(remove).toBeHidden();
+  await expect(
+    page.getByRole("heading", { level: 1, name: messages.presets.heading }),
+  ).toBeFocused();
+});

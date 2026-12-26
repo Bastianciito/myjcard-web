@@ -15,8 +15,14 @@ import { fullName, subdecks } from "@/lib/decks/tree";
 import { failureText } from "@/lib/failures";
 import { messages } from "@/messages/es";
 
-type Closing = { onDone: () => void; onClose: () => void };
+type Closing = { onDone: (saved?: Deck) => void; onClose: () => void };
 type Editing = Closing & { deck: Deck; decks: Deck[] };
+
+function deckFailureText(failure: Failure, subject?: string): string {
+  return failure.code === "deck_not_found" && subject !== undefined
+    ? messages.decks.gone(subject)
+    : failureText(failure);
+}
 
 function isNameFailure({ code, errors }: Failure): boolean {
   return (
@@ -30,6 +36,7 @@ function DeckForm({
   isSending,
   failure,
   changes,
+  subject,
   onSubmit,
   onClose,
   children,
@@ -39,6 +46,7 @@ function DeckForm({
   isSending: boolean;
   failure?: Failure;
   changes?: string[];
+  subject?: string;
   onSubmit: () => void;
   onClose: () => void;
   children: ReactNode;
@@ -68,7 +76,9 @@ function DeckForm({
       </div>
       {children}
       <p role="alert" className="text-sm text-destructive empty:-mt-4">
-        {failure && !isNameFailure(failure) && failureText(failure)}
+        {failure &&
+          !isNameFailure(failure) &&
+          deckFailureText(failure, subject)}
       </p>
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="outline" onClick={onClose}>
@@ -165,6 +175,7 @@ export function NewDeck({
         sending={messages.decks.creating}
         isSending={isSending}
         failure={failure}
+        subject={parent?.name}
         onSubmit={create}
         onClose={onClose}
       >
@@ -175,7 +186,11 @@ export function NewDeck({
 }
 
 export function RenameDeck({ deck, decks, onDone, onClose }: Editing) {
-  const { base, change, ...state } = useDeckChange(deck, decks, onDone);
+  const { base, change, goneParent, ...state } = useDeckChange(
+    deck,
+    decks,
+    onDone,
+  );
   const [name, setName] = useState(deck.name);
 
   return (
@@ -183,6 +198,7 @@ export function RenameDeck({ deck, decks, onDone, onClose }: Editing) {
       <DeckForm
         submit={messages.common.save}
         sending={messages.common.saving}
+        subject={goneParent?.name ?? deck.name}
         onSubmit={() => (name === base.name ? onClose() : change({ name }))}
         onClose={onClose}
         {...state}
@@ -194,16 +210,23 @@ export function RenameDeck({ deck, decks, onDone, onClose }: Editing) {
 }
 
 export function MoveDeck({ deck, decks, onDone, onClose }: Editing) {
-  const { base, change, ...state } = useDeckChange(deck, decks, onDone);
+  const { base, change, goneParent, ...state } = useDeckChange(
+    deck,
+    decks,
+    onDone,
+  );
   const [chosen, setChosen] = useState<string>();
   const below = new Set(
     [deck, ...subdecks(decks, deck.id)].map(({ id }) => id),
   );
   const destinations = decks
-    .filter(({ id }) => !below.has(id))
+    .filter(({ id }) => !below.has(id) && id !== goneParent?.id)
     .map(({ id }) => ({ id, label: fullName(decks, id) }))
     .toSorted((one, other) => one.label.localeCompare(other.label, "es"));
-  const value = chosen ?? base.parent_id ?? "";
+  const isOffered =
+    chosen === "" || destinations.some(({ id }) => id === chosen);
+  const value =
+    chosen !== undefined && isOffered ? chosen : (base.parent_id ?? "");
 
   function move() {
     const parent_id = value === "" ? null : value;
@@ -219,6 +242,7 @@ export function MoveDeck({ deck, decks, onDone, onClose }: Editing) {
       <DeckForm
         submit={messages.decks.move}
         sending={messages.decks.moving}
+        subject={goneParent?.name ?? deck.name}
         onSubmit={move}
         onClose={onClose}
         {...state}
@@ -281,6 +305,7 @@ export function DeleteDeck({ deck, decks, onDone, onClose }: Editing) {
         sending={messages.common.deleting}
         isSending={isSending}
         failure={failure}
+        subject={deck.name}
         onSubmit={remove}
         onClose={onClose}
       >

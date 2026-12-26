@@ -69,7 +69,7 @@ just browsers
 just e2e
 ```
 
-`just browsers` downloads Chromium and WebKit for Playwright; no package runs an install script. `just e2e` runs `next build` and `next start`, puts an HTTPS front with a throwaway certificate before it (it needs `openssl`), so the `__Host-` session cookie works as in production in both browsers, and answers the API with `tests/support/fake-api.ts`: the browser's calls through `page.route`, the server's through a local port. It uses ports 3110 to 3112. The unit tests use the same fake API.
+`just browsers` downloads Chromium and WebKit for Playwright; no package runs an install script. Playwright checks no hash of what it downloads, so the recipe refuses to run while `PLAYWRIGHT_DOWNLOAD_HOST`, a per-browser `PLAYWRIGHT_*_DOWNLOAD_HOST` or their `npm_config_*` forms are set, or with `NODE_TLS_REJECT_UNAUTHORIZED=0`. `just e2e` runs `next build` and `next start`, puts an HTTPS front with a throwaway certificate before it (it needs `openssl`), so the `__Host-` session cookie works as in production in both browsers, and answers the API with `tests/support/fake-api.ts`: the browser's calls through `page.route`, the server's through a local port. It uses ports 3110 to 3112. The unit tests use the same fake API.
 
 The WebKit of Playwright 1.66.1 crashes when it opens a page on macOS 26.0.1; run that project on Linux there (`just e2e` runs both).
 

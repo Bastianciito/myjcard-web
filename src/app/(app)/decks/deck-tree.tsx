@@ -12,6 +12,8 @@ export type DeckAction =
   | { kind: "create"; deck?: Deck }
   | { kind: "rename" | "move" | "delete"; deck: Deck };
 
+export const deckLinkId = (id: string) => `deck-${id}`;
+
 const ACTIONS = [
   { kind: "create", label: messages.decks.addSubdeck },
   { kind: "rename", label: messages.decks.rename },
@@ -26,7 +28,7 @@ export function DeckBranch({
 }: {
   nodes: DeckNode[];
   counts: Map<string, components["schemas"]["DeckStats"]>;
-  onAction: (action: DeckAction) => void;
+  onAction: (action: DeckAction, opener: HTMLElement) => void;
 }) {
   return (
     <ul className="flex flex-col gap-2">
@@ -40,6 +42,7 @@ export function DeckBranch({
               className="flex flex-col gap-2 rounded-md border p-3"
             >
               <Link
+                id={deckLinkId(deck.id)}
                 href={deckPagePath(deck.id)}
                 className="text-lg font-medium break-words underline-offset-4 hover:underline"
               >
@@ -59,7 +62,9 @@ export function DeckBranch({
                       key={kind}
                       variant="outline"
                       size="sm"
-                      onClick={() => onAction({ kind, deck })}
+                      onClick={(event) =>
+                        onAction({ kind, deck }, event.currentTarget)
+                      }
                     >
                       {label}
                     </Button>

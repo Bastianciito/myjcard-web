@@ -203,7 +203,7 @@ describe("WP-110 AC5 create, edit and delete", () => {
 describe("WP-110 AC5 the errors of the API next to their field", () => {
   it.each([
     ["new_per_day", "10000"],
-    ["reviews_per_day", "-1"],
+    ["reviews_per_day", "10000"],
     ["desired_retention", "0,5"],
     ["maximum_interval", "0"],
     ["leech_threshold", "0"],
@@ -217,7 +217,9 @@ describe("WP-110 AC5 the errors of the API next to their field", () => {
     expect(description(field(fields[name].label))).toBe(
       `${fields[name].help} ${fields[name].invalid}`,
     );
-    expect(document.activeElement).toBe(field(fields[name].label));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(field(fields[name].label)),
+    );
   });
 
   it("wp110_ac5_a_422_on_a_step_says_which_one", async () => {
@@ -397,5 +399,156 @@ describe("WP-110 AC6 a preset changed in another tab", () => {
     state.isExpired = true;
     save();
     await waitFor(() => expect(replacePage).toHaveBeenCalledWith("/login"));
+  });
+});
+
+const heading = () =>
+  screen.getByRole("heading", { level: 1, name: messages.presets.heading });
+const focused = (element: () => Element) =>
+  waitFor(() => expect(document.activeElement).toBe(element()));
+const deleteButton = () =>
+  screen.getByRole("button", { name: "Borrar Intensivo" });
+const confirmDelete = () =>
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: messages.common.delete,
+    }),
+  );
+
+describe("WP-110 AC7 focus returns after the delete dialog", () => {
+  it("wp110_ac7_cancel_returns_to_the_delete_button", async () => {
+    await open();
+    const opener = deleteButton();
+    fireEvent.click(opener);
+    click(messages.common.cancel);
+    await focused(() => opener);
+  });
+
+  it("wp110_ac7_after_deleting_the_heading_takes_the_focus", async () => {
+    await open();
+    fireEvent.click(deleteButton());
+    confirmDelete();
+    await screen.findByRole("list");
+    await focused(heading);
+  });
+
+  it("wp110_ac7_leaving_the_editor_focuses_the_heading_of_the_list", async () => {
+    await open();
+    click("Editar Intensivo");
+    click(messages.common.cancel);
+    await focused(heading);
+  });
+});
+
+describe("WP-110 AC5 whole numbers on the screen", () => {
+  it.each([
+    ["reviews_per_day", "1.000"],
+    ["new_per_day", "1,000"],
+    ["maximum_interval", "10.000"],
+    ["leech_threshold", "20.5"],
+  ] as const)(
+    "wp110_ac5_%s_with_%s_is_marked_and_not_sent",
+    async (name, value) => {
+      await open();
+      click("Editar Intensivo");
+      type(fields[name].label, value);
+      save();
+      await invalid(fields[name].label);
+      expect(field(fields[name].label).value).toBe(value);
+      expect(api.changes()).toEqual([]);
+    },
+  );
+});
+
+describe("WP-110 AC5 the guards of the presets", () => {
+  it("wp110_ac5_a_second_save_sends_nothing_more", async () => {
+    await open();
+    click("Editar Intensivo");
+    type(fields.name.label, "Otro");
+    const held = holdNext("PATCH");
+    save();
+    click(messages.common.saving);
+    await held.release();
+    expect(api.changes()).toHaveLength(1);
+  });
+
+  it("wp110_ac5_a_second_delete_sends_nothing_more", async () => {
+    await open();
+    fireEvent.click(deleteButton());
+    const held = holdNext("DELETE");
+    confirmDelete();
+    click(messages.common.deleting);
+    await held.release();
+    expect(api.changes()).toHaveLength(1);
+  });
+
+  it("wp110_ac6_text_typed_while_a_412_is_read_is_kept", async () => {
+    await open();
+    click("Editar Intensivo");
+    type(fields.reviews_per_day.label, "300");
+    Object.assign(state.presets[1] ?? {}, { version: 2 });
+    const held = holdNext("GET", "/presets");
+    save();
+    await waitFor(() => expect(api.changes()).toHaveLength(1));
+    type(fields.name.label, "Escrito después");
+    await held.release();
+    await screen.findByText(messages.presets.changedElsewhere);
+    expect(field(fields.name.label).value).toBe("Escrito después");
+  });
+
+  it("wp110_ac6_a_preset_gone_after_a_412_returns_to_the_list", async () => {
+    await open();
+    click("Editar Intensivo");
+    type(fields.name.label, "Otro");
+    refuseNext("PATCH", 412, "precondition_failed");
+    state.presets.pop();
+    save();
+    expect(await screen.findByText(messages.presets.gone)).toBeDefined();
+    await listed();
+    click("Editar Predeterminado");
+    expect(screen.queryByText(messages.presets.gone)).toBeNull();
+  });
+
+  it("wp110_ac5_deleting_a_preset_that_is_gone_just_reads_again", async () => {
+    await open();
+    fireEvent.click(deleteButton());
+    state.presets.pop();
+    confirmDelete();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getAllByRole("listitem")).toHaveLength(1),
+    );
+    expect(screen.queryByText(messages.problems.preset_not_found)).toBeNull();
+  });
+
+  it("wp110_ac5_a_late_success_reads_the_list_again", async () => {
+    await open();
+    click("Editar Intensivo");
+    type(fields.name.label, "Tarde");
+    const held = holdNext("PATCH");
+    save();
+    click(messages.common.cancel);
+    await screen.findByRole("list");
+    await held.release();
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Tarde" }),
+    ).toBeDefined();
+  });
+
+  it("wp110_ac6_old_errors_leave_when_saving_again", async () => {
+    await open();
+    click("Editar Intensivo");
+    type(fields.new_per_day.label, "muchas");
+    save();
+    await invalid(fields.new_per_day.label);
+    type(fields.new_per_day.label, "5");
+    const held = holdNext("PATCH");
+    save();
+    expect(screen.queryByText(messages.presets.checkFields)).toBeNull();
+    expect(field(fields.new_per_day.label).getAttribute("aria-invalid")).toBe(
+      "false",
+    );
+    await held.release();
+    await listed();
   });
 });

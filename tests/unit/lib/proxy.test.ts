@@ -287,3 +287,28 @@ describe("WP-008 proxy sends a visitor without a session to the login", () => {
     expect(response.headers.get("x-middleware-next")).toBe("1");
   });
 });
+
+describe("WP-110 AC7 a path that cannot be decoded", () => {
+  const ask = (path: string) =>
+    proxy(
+      new NextRequest(`https://localhost${path}`, {
+        headers: { cookie: "__Host-session=x" },
+      }),
+    );
+
+  it.each(["/decks/%ff", "/decks/%E0%A4%A", "/decks/%"])(
+    "wp110_ac7_%s_is_not_found",
+    (path) => {
+      const response = ask(path);
+      expect(response.status).toBe(404);
+      expect(response.headers.get("content-security-policy")).not.toBeNull();
+    },
+  );
+
+  it.each(["/decks/%25ff", "/decks/%C3%A1", "/decks/abc"])(
+    "wp110_ac7_%s_goes_on",
+    (path) => {
+      expect(ask(path).headers.get("x-middleware-next")).toBe("1");
+    },
+  );
+});

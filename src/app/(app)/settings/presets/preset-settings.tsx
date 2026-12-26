@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { useReturnFocus } from "@/components/use-return-focus";
 import { apiClient } from "@/lib/api/client";
 import { allPresets, type Preset } from "@/lib/api/lists";
 import { attempt, type Failure } from "@/lib/api/outcome";
@@ -72,7 +73,7 @@ function PresetItem({
 }: {
   preset: Preset;
   onEdit: () => void;
-  onRemove: () => void;
+  onRemove: (opener: HTMLElement) => void;
 }) {
   const retention = String(preset.desired_retention).replace(".", ",");
   return (
@@ -102,7 +103,7 @@ function PresetItem({
             variant="outline"
             size="sm"
             aria-label={messages.presets.deleteOf(preset.name)}
-            onClick={onRemove}
+            onClick={(event) => onRemove(event.currentTarget)}
           >
             {messages.common.delete}
           </Button>
@@ -129,6 +130,7 @@ export function PresetSettings() {
   const [returns, setReturns] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const opened = useRef<object>(undefined);
+  const remember = useReturnFocus(removing !== undefined, heading, presets);
 
   const load = useCallback(async () => {
     const outcome = await allPresets();
@@ -172,7 +174,8 @@ export function PresetSettings() {
     setEditing(target);
   }
 
-  function remove(preset: Preset) {
+  function remove(preset: Preset, element: HTMLElement) {
+    remember({ element });
     openings.current += 1;
     const target = { preset, opening: openings.current };
     opened.current = target;
@@ -229,7 +232,7 @@ export function PresetSettings() {
                     key={preset.id}
                     preset={preset}
                     onEdit={() => edit(preset)}
-                    onRemove={() => remove(preset)}
+                    onRemove={(opener) => remove(preset, opener)}
                   />
                 ))}
               </ul>

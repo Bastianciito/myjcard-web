@@ -148,9 +148,99 @@ function record(value: unknown): Record<string, unknown> {
   return (value ?? {}) as Record<string, unknown>;
 }
 
+const LARGEST_PAGE = 200;
+const DEFAULT_PAGE = 50;
+const MOST_DECKS = 1000;
+const MOST_PRESETS = 100;
+const DEEPEST = 10;
+const LONGEST_NAME = 100;
+const MOST_STEPS = 10;
+const LONGEST_STEP = 31536000;
+
+type Check = (value: unknown) => boolean;
+
+const isText: Check = (value) => typeof value === "string";
+const isFlag: Check = (value) => typeof value === "boolean";
+const isWhole: Check = (value) => Number.isInteger(value);
+const isNumber: Check = (value) => Number.isFinite(value);
+const oneOf =
+  (...choices: string[]): Check =>
+  (value) =>
+    choices.includes(value as string);
+const listOf =
+  (check: Check, most: number): Check =>
+  (value) =>
+    Array.isArray(value) && value.length <= most && value.every(check);
+const orNull =
+  (check: Check): Check =>
+  (value) =>
+    value === null || check(value);
+
+const OPTION_FIELDS: Record<string, Check> = {
+  new_per_day: isWhole,
+  reviews_per_day: isWhole,
+  learning_steps: listOf(isWhole, MOST_STEPS),
+  relearning_steps: listOf(isWhole, MOST_STEPS),
+  maximum_interval: isWhole,
+  enable_fuzz: isFlag,
+  bury_new: isFlag,
+  bury_review: isFlag,
+  bury_interday: isFlag,
+  leech_threshold: isWhole,
+  leech_action: oneOf("tag_only", "suspend"),
+  autoplay_audio: isFlag,
+  new_order: oneOf("sequential"),
+  new_review_mix: oneOf("mix", "reviews_first", "new_first"),
+};
+
+const PRESET_FIELDS: Record<string, Check> = {
+  name: isText,
+  algorithm: oneOf("fsrs", "sm2"),
+  desired_retention: isNumber,
+  fsrs_params: orNull(listOf(isNumber, 21)),
+  options: (value) => typeof value === "object" && value !== null,
+};
+
+const DECK_FIELDS: Record<string, Check> = {
+  name: isText,
+  parent_id: orNull(isText),
+  preset_id: isText,
+};
+
+function unfit(
+  body: Record<string, unknown>,
+  fields: Record<string, Check>,
+  ...above: string[]
+): FakeAnswer | undefined {
+  for (const [name, value] of Object.entries(body)) {
+    if (!Object.hasOwn(fields, name) || !fields[name]?.(value)) {
+      return invalid(...above, name);
+    }
+  }
+  return undefined;
+}
+
+function isDeckName(name: string): boolean {
+  const trimmed = name.trim();
+  return (
+    trimmed.length >= 1 &&
+    trimmed.length <= LONGEST_NAME &&
+    !/\p{Cc}/u.test(trimmed) &&
+    !trimmed.includes("::") &&
+    !trimmed.startsWith(":") &&
+    !trimmed.endsWith(":")
+  );
+}
+
 function paged<Item>(state: FakeState, items: Item[], search: URLSearchParams) {
+  const limit = Number(search.get("limit") ?? DEFAULT_PAGE);
+  if (!Number.isInteger(limit) || limit < 1 || limit > LARGEST_PAGE) {
+    return problem(422, "validation_error", [
+      { loc: ["query", "limit"], msg: "Input is not valid", type: "range" },
+    ]);
+  }
   const from = Number(search.get("cursor") ?? 0);
-  const to = from + state.pageSize;
+  const to = from + Math.min(state.pageSize, limit);
   return {
     status: 200,
     body: {
@@ -182,14 +272,63 @@ function isNameTaken(state: FakeState, changed: Deck): boolean {
   );
 }
 
+function lineage(state: FakeState, id: string | null): string[] {
+  const found = state.decks.find((item) => item.id === id);
+  return found ? [...lineage(state, found.parent_id), found.id] : [];
+}
+
+function height(state: FakeState, id: string): number {
+  const below = state.decks
+    .filter((item) => item.parent_id === id)
+    .map((item) => height(state, item.id));
+  return 1 + Math.max(0, ...below);
+}
+
+function missingReference(
+  state: FakeState,
+  { parent_id, preset_id }: Partial<Deck>,
+): FakeAnswer | undefined {
+  if (preset_id !== undefined) {
+    if (!state.presets.some((item) => item.id === preset_id)) {
+      return problem(404, "preset_not_found");
+    }
+  }
+  if (parent_id !== undefined && parent_id !== null) {
+    if (!state.decks.some((item) => item.id === parent_id)) {
+      return problem(404, "deck_not_found");
+    }
+  }
+  return undefined;
+}
+
 function createDeck(state: FakeState, body: unknown): FakeAnswer {
-  const sent = record(body) as Schemas["DeckCreate"];
-  const created = deck(state.decks.length + 100, sent.name.trim(), {
-    parent_id: sent.parent_id ?? null,
-  });
-  if (created.name === "") {
+  const sent = record(body);
+  const fault = unfit(sent, DECK_FIELDS);
+  if (fault !== undefined) {
+    return fault;
+  }
+  const { name, parent_id, preset_id } = sent as Schemas["DeckCreate"];
+  if (typeof name !== "string" || !isDeckName(name)) {
     return invalid("name");
   }
+  if (state.decks.length >= MOST_DECKS) {
+    return problem(422, "deck_limit_reached");
+  }
+  const missing = missingReference(state, {
+    parent_id,
+    preset_id: preset_id ?? undefined,
+  });
+  if (missing !== undefined) {
+    return missing;
+  }
+  if (lineage(state, parent_id ?? null).length >= DEEPEST) {
+    return problem(422, "deck_too_deep");
+  }
+  const parent = state.decks.find((item) => item.id === parent_id);
+  const created = deck(state.decks.length + 100, name.trim(), {
+    parent_id: parent_id ?? null,
+    preset_id: preset_id ?? parent?.preset_id ?? DEFAULT_PRESET_ID,
+  });
   if (isNameTaken(state, created)) {
     return problem(409, "deck_name_taken");
   }
@@ -202,18 +341,30 @@ function changeDeck(
   found: Deck,
   { ifMatch, body }: FakeRequest,
 ): FakeAnswer {
+  const sent = record(body) as Partial<Deck>;
+  const fault = unfit(record(body), DECK_FIELDS);
+  if (fault !== undefined) {
+    return fault;
+  }
+  if (sent.name !== undefined && !isDeckName(sent.name)) {
+    return invalid("name");
+  }
   if (isStale(ifMatch, found.version)) {
     return problem(412, "precondition_failed");
   }
-  const changed = { ...found, ...(record(body) as Partial<Deck>) };
-  if (changed.name.trim() === "") {
-    return invalid("name");
+  const missing = missingReference(state, sent);
+  if (missing !== undefined) {
+    return missing;
   }
-  if (
-    changed.parent_id !== null &&
-    subtree(state, found.id).includes(changed.parent_id)
-  ) {
-    return problem(422, "deck_cycle");
+  const changed = { ...found, ...sent };
+  if (changed.parent_id !== found.parent_id && changed.parent_id !== null) {
+    if (subtree(state, found.id).includes(changed.parent_id)) {
+      return problem(422, "deck_cycle");
+    }
+    const levels = lineage(state, changed.parent_id).length;
+    if (levels + height(state, found.id) > DEEPEST) {
+      return problem(422, "deck_too_deep");
+    }
   }
   if (isNameTaken(state, changed)) {
     return problem(409, "deck_name_taken");
@@ -280,6 +431,20 @@ const RANGES: Record<string, [number, number]> = {
 
 function presetFault(body: Record<string, unknown>): FakeAnswer | undefined {
   const options = record(body.options);
+  const unknown =
+    unfit(body, PRESET_FIELDS) ?? unfit(options, OPTION_FIELDS, "options");
+  if (unknown !== undefined) {
+    return unknown;
+  }
+  if (body.algorithm === "sm2") {
+    return problem(422, "algorithm_not_available");
+  }
+  const name = body.name as string | undefined;
+  if (name !== undefined) {
+    if (name.trim().length < 1 || name.trim().length > LONGEST_NAME) {
+      return invalid("name");
+    }
+  }
   for (const [name, [lowest, highest]] of Object.entries(RANGES)) {
     const value = options[name] as number | undefined;
     if (value !== undefined && (value < lowest || value > highest)) {
@@ -288,7 +453,7 @@ function presetFault(body: Record<string, unknown>): FakeAnswer | undefined {
   }
   for (const name of ["learning_steps", "relearning_steps"]) {
     const steps = (options[name] ?? []) as number[];
-    const position = steps.findIndex((step) => step < 1 || step > 31536000);
+    const position = steps.findIndex((step) => step < 1 || step > LONGEST_STEP);
     if (position >= 0) {
       return invalid("options", name, position);
     }
@@ -335,6 +500,12 @@ function presets(
   if (id === undefined) {
     if (request.method === "GET") {
       return paged(state, state.presets, request.search);
+    }
+    if (state.presets.length >= MOST_PRESETS) {
+      return problem(422, "preset_limit_reached");
+    }
+    if (record(request.body).name === undefined) {
+      return invalid("name");
     }
     const created = preset({
       id: uuid(state.presets.length + 950),

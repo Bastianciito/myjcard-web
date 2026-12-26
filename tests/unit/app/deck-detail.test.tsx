@@ -17,7 +17,7 @@ import {
   type FakeState,
 } from "../../support/fake-api";
 import { description } from "../../support/described";
-import { refuseNext } from "../../support/held";
+import { holdNext, refuseNext } from "../../support/held";
 import { stubApi } from "../../support/stub-api";
 
 const notFound = vi.hoisted(() =>
@@ -106,7 +106,9 @@ describe("WP-110 AC4 the preset of a deck is chosen on its page", () => {
     const view = render(await page(uuid(4)));
     refresh.mockReset();
     refresh.mockImplementation(() => {
-      void page(uuid(4)).then((next) => view.rerender(next));
+      void page(uuid(4)).then(
+        (next) => view.container.isConnected && view.rerender(next),
+      );
     });
     return { state, api };
   }
@@ -181,5 +183,25 @@ describe("WP-110 AC4 the preset of a deck is chosen on its page", () => {
       expect(within(select()).getAllByRole("option")).toHaveLength(1),
     );
     expect(select().value).toBe(uuid(900));
+  });
+});
+
+describe("WP-110 AC4 the guards of the preset of a deck", () => {
+  const select = () =>
+    screen.getByLabelText<HTMLSelectElement>(messages.deck.changePreset);
+
+  it("wp110_ac4_a_second_press_sends_nothing_more_and_the_notice_leaves", async () => {
+    const api = stubApi(sampleState());
+    render(await page(uuid(4)));
+    const form = select().closest("form") as HTMLFormElement;
+    fireEvent.change(select(), { target: { value: uuid(901) } });
+    const held = holdNext("PATCH");
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await held.release();
+    expect(api.changes()).toHaveLength(1);
+    expect(screen.getByText(messages.deck.presetSaved)).toBeDefined();
+    fireEvent.change(select(), { target: { value: uuid(900) } });
+    expect(screen.queryByText(messages.deck.presetSaved)).toBeNull();
   });
 });

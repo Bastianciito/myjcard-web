@@ -1,23 +1,37 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useReturnFocus } from "@/components/use-return-focus";
 import type { Deck } from "@/lib/api/lists";
 import type { components } from "@/lib/api/schema";
-import { deckTree } from "@/lib/decks/tree";
+import { deckTree, subdecks } from "@/lib/decks/tree";
 import { messages } from "@/messages/es";
 
 import { DeleteDeck, MoveDeck, NewDeck, RenameDeck } from "./deck-dialogs";
-import { DeckBranch, type DeckAction } from "./deck-tree";
+import { DeckBranch, deckLinkId, type DeckAction } from "./deck-tree";
 
 type DeckStatsItem = components["schemas"]["DeckStatsItem"];
 
 type Opened = DeckAction & { opening: number };
 
+function upToDate(
+  listed: Deck[],
+  saved: ReadonlyMap<string, Deck>,
+  removed: ReadonlySet<string>,
+): Deck[] {
+  return listed
+    .filter(({ id }) => !removed.has(id))
+    .map((deck) => {
+      const newer = saved.get(deck.id);
+      return newer && newer.version > deck.version ? newer : deck;
+    });
+}
+
 export function DeckManager({
-  decks,
+  decks: listed,
   stats,
 }: {
   decks: Deck[];
@@ -25,18 +39,19 @@ export function DeckManager({
 }) {
   const router = useRouter();
   const [action, setAction] = useState<Opened>();
+  const [saved, setSaved] = useState<ReadonlyMap<string, Deck>>(new Map());
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const openings = useRef(0);
-  const [deletions, setDeletions] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
+  const decks = upToDate(listed, saved, removed);
+  const remember = useReturnFocus(action !== undefined, heading, listed);
 
-  useEffect(() => {
-    if (deletions > 0 && !document.querySelector("dialog[open]")) {
-      heading.current?.focus();
-    }
-  }, [deletions]);
-
-  function open(next: DeckAction) {
+  function open(next: DeckAction, element: HTMLElement) {
     openings.current += 1;
+    remember({
+      element,
+      substituteId: next.deck && deckLinkId(next.deck.id),
+    });
     setAction({ ...next, opening: openings.current });
   }
 
@@ -47,11 +62,19 @@ export function DeckManager({
   function closing(opened: Opened) {
     return {
       onClose: () => close(opened),
-      onDone: () => {
+      onDone: (changed?: Deck) => {
+        if (changed) {
+          setSaved((current) => new Map(current).set(changed.id, changed));
+        }
         router.refresh();
         close(opened);
       },
     };
+  }
+
+  function forget(deck: Deck) {
+    const gone = [deck, ...subdecks(decks, deck.id)].map(({ id }) => id);
+    setRemoved((current) => new Set([...current, ...gone]));
   }
 
   return (
@@ -64,7 +87,9 @@ export function DeckManager({
         >
           {messages.decks.heading}
         </h1>
-        <Button onClick={() => open({ kind: "create" })}>
+        <Button
+          onClick={(event) => open({ kind: "create" }, event.currentTarget)}
+        >
           {messages.decks.create}
         </Button>
       </div>
@@ -107,8 +132,8 @@ export function DeckManager({
           decks={decks}
           onClose={() => close(action)}
           onDone={() => {
+            forget(action.deck);
             closing(action).onDone();
-            setDeletions((count) => count + 1);
           }}
         />
       )}

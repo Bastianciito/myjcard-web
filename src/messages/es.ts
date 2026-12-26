@@ -99,13 +99,14 @@ export const messages = {
     deleteNoSubdecks: "No tiene submazos.",
     deleteCards:
       "No se perderá ninguna nota ni carta: si el mazo o alguno de sus submazos tiene cartas, no se borra nada.",
-    gone: "Ese mazo ya no existe.",
     changedElsewhere: "El mazo cambió en otra sesión.",
     changedName: (before: string, after: string) =>
       `Nombre: antes «${before}», ahora «${after}».`,
     changedParent: (before: string, after: string) =>
       `Dentro de: antes «${before}», ahora «${after}».`,
     changedPreset: "Ahora usa otro preajuste.",
+    gone: (name: string) => `El mazo «${name}» ya no existe.`,
+    otherDeck: "otro mazo",
     changedPresetNames: (before: string, after: string) =>
       `Preajuste: antes «${before}», ahora «${after}».`,
     repeat: "Revisa los datos y vuelve a confirmar.",
