@@ -49,7 +49,7 @@ function RemovePreset({
     <Dialog title={messages.presets.deleteTitle(preset.name)} onClose={onClose}>
       <div className="flex flex-col gap-4">
         <p>{messages.presets.deleteWarning(preset.name)}</p>
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-destructive empty:-mt-4">
           {failure && failureText(failure)}
         </p>
         <div className="flex flex-wrap justify-end gap-2">
@@ -168,7 +168,7 @@ export function PresetSettings() {
       >
         {messages.presets.heading}
       </h1>
-      <p aria-live="polite" className="text-sm font-medium">
+      <p aria-live="polite" className="text-sm font-medium empty:-mb-6">
         {isGone && messages.presets.gone}
       </p>
       {editing ? (

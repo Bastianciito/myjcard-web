@@ -53,7 +53,10 @@ function DeckForm({
 
   return (
     <form noValidate onSubmit={send} className="flex flex-col gap-4">
-      <div role="status" className="flex flex-col gap-1 text-sm font-medium">
+      <div
+        role="status"
+        className="flex flex-col gap-1 text-sm font-medium empty:-mb-4"
+      >
         {changes && (
           <>
             <p>{messages.decks.changedElsewhere}</p>
@@ -65,7 +68,7 @@ function DeckForm({
         )}
       </div>
       {children}
-      <p role="alert" className="text-sm text-destructive">
+      <p role="alert" className="text-sm text-destructive empty:-mt-4">
         {failure && !isNameFailure(failure) && failureText(failure)}
       </p>
       <div className="flex flex-wrap justify-end gap-2">

@@ -2,7 +2,7 @@
 
 Web client of myjcard, a personal spaced-repetition web app. Next.js (App Router), React and TypeScript, styled with Tailwind CSS and shadcn/ui.
 
-Status: it has the login, a small home page and the way out; the other screens arrive in later work.
+Status: it has the login, the deck tree (`/decks`), the deck detail (`/decks/[id]`) and the study presets (`/settings/presets`); the other screens, study included, arrive in later work. `/` redirects to `/decks`.
 
 ## Requirements
 
@@ -54,6 +54,24 @@ The server sends `traceparent` only to the origin in `MYJCARD_API_INTERNAL_URL`.
 - The client adds the CSRF token to every `POST`, `PUT`, `PATCH` and `DELETE` of the browser except the login, and callers never handle it. It lives only in memory and comes from `GET /api/v1/auth/me`. After `csrf_invalid` the client reads it again and repeats the call once. A Server Component must never pass it to a Client Component, because it would end up in the HTML.
 - A healthcheck must call `/login`: it needs no session or API, and answers 500 when `LOG_LEVEL` or `MYJCARD_API_INTERNAL_URL` is invalid, or the second is missing.
 
+## Screens
+
+- Server Components read the deck screens and the browser sends every change, then asks the router to render them again. The presets screen reads and writes in the browser.
+- A change carries `If-Match` with the `version` that was read. After a 412 the screen reads the resource again, says what changed and waits for the user to repeat the change. Only the fields that the user changed are sent.
+- The errors of the API are translated by their `code` and field (`src/messages/es.ts`); the English texts of the API are never shown.
+- Colours follow the light or dark setting of the system.
+
+## End-to-end tests
+
+```sh
+just browsers
+just e2e
+```
+
+`just browsers` downloads Chromium and WebKit for Playwright; no package runs an install script. `just e2e` runs `next build` and `next start`, puts an HTTPS front with a throwaway certificate before it (it needs `openssl`), so the `__Host-` session cookie works as in production in both browsers, and answers the API with `tests/support/fake-api.ts`: the browser's calls through `page.route`, the server's through a local port. It uses ports 3110 to 3112. The unit tests use the same fake API.
+
+The WebKit of Playwright 1.66.1 crashes when it opens a page on macOS 26.0.1; run that project on Linux there (`just e2e` runs both).
+
 ## API client
 
 `openapi/openapi.json` is an unchanged copy of the contract that `myjcard-api` commits, and `src/lib/api/schema.d.ts` holds the types generated from it. Never edit either by hand. To move to another version of the contract:
@@ -90,6 +108,8 @@ const { data, error } = await apiClient().GET("/api/v1/healthz");
 | Recipe             | Does                                                                                                                   |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | `just check`       | Lockfile guard, frozen install, eslint, prettier, `tsc`, generated API types, vitest with 70 % coverage, pre-commit    |
+| `just browsers`    | Downloads the browsers of the end-to-end tests                                                                         |
+| `just e2e`         | Playwright in Chromium and WebKit against a simulated API, with axe-core; not part of `just check`                     |
 | `just build`       | `next build` with `output: "standalone"`                                                                               |
 | `just image`       | Builds `myjcard-web:local`                                                                                             |
 | `just image-check` | Builds the image and runs it read-only as `node`, checking the redirect to the login, the login page and its CSP nonce |

@@ -210,7 +210,10 @@ export function PresetForm({
         {preset ? texts.editTitle(preset.name) : texts.createTitle}
       </h2>
       <p className="text-sm text-muted-foreground">{texts.algorithm}</p>
-      <div role="status" className="flex flex-col gap-1 text-sm font-medium">
+      <div
+        role="status"
+        className="flex flex-col gap-1 text-sm font-medium empty:-mb-5"
+      >
         {changes && <Conflict changes={changes} />}
       </div>
       {FIELDS.map((definition) => (
@@ -224,7 +227,7 @@ export function PresetForm({
           }
         />
       ))}
-      <p role="alert" className="text-sm text-destructive">
+      <p role="alert" className="text-sm text-destructive empty:-mt-5">
         {problem}
       </p>
       <div className="flex flex-wrap gap-2">
