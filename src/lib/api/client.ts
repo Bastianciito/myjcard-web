@@ -21,6 +21,7 @@ import {
   errorsWithoutResponseText,
   type Call,
 } from "@/lib/api/errors";
+import { isPageUser } from "@/lib/api/page-user";
 import type { paths } from "@/lib/api/schema";
 import { forwardSession } from "@/lib/api/session";
 import { apiInternalUrl } from "@/lib/env";
@@ -65,7 +66,7 @@ type Destination = {
   origin: string;
   middleware: Middleware[];
   needsCsrfToken: boolean;
-  leaveExpiredSession: () => void;
+  leaveExpiredSession: (answered: Response) => void | Promise<void>;
 };
 
 type UncheckedInit = { parseAs?: unknown } & Record<string, unknown>;
@@ -79,6 +80,37 @@ type UncheckedRequest = (
 const LOGIN_CALL_PATH = "/api/v1/auth/login";
 const SESSION_CALL: Call = { method: "GET", schemaPath: "/api/v1/auth/me" };
 
+const sessionReads = new WeakSet<Response>();
+
+const keptSessions = new WeakSet<Response>();
+
+export function isSessionKept(answered: Response): boolean {
+  return keptSessions.has(answered);
+}
+
+function noSession(): ApiResult {
+  return {
+    error: { code: "unauthorized", status: 401 },
+    response: new Response(null, { status: 401 }),
+  };
+}
+
+async function readSession(to: Destination): Promise<ApiResult> {
+  const read = await sendOnce(to, SESSION_CALL, {});
+  const session =
+    read.response.ok && !isPageUser(read.data) ? noSession() : read;
+  sessionReads.add(session.response);
+  return session;
+}
+
+async function isSessionGood(): Promise<boolean> {
+  try {
+    return (await readSession(destination())).response.ok;
+  } catch {
+    return false;
+  }
+}
+
 function destination(): Destination {
   return typeof window === "undefined"
     ? {
@@ -91,9 +123,13 @@ function destination(): Destination {
         origin: window.location.origin,
         middleware: [],
         needsCsrfToken: true,
-        leaveExpiredSession: () => {
+        leaveExpiredSession: async (answered) => {
           forgetCsrfToken();
-          replacePage(LOGIN_PATH);
+          if (!sessionReads.has(answered) && (await isSessionGood())) {
+            keptSessions.add(answered);
+          } else {
+            replacePage(LOGIN_PATH);
+          }
         },
       };
 }
@@ -187,11 +223,11 @@ async function send(
     to.needsCsrfToken && isUnsafe && !isLogin
       ? await sendWithCsrf(
           (csrfToken) => sendOnce(to, call, init, csrfToken),
-          () => sendOnce(to, SESSION_CALL, {}),
+          () => readSession(to),
         )
       : await sendOnce(to, call, init);
   if (result.response.status === 401 && !isLogin) {
-    to.leaveExpiredSession();
+    await to.leaveExpiredSession(result.response);
   }
   return result;
 }

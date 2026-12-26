@@ -40,6 +40,13 @@ api-types: (_require "pnpm")
 test: (_require "pnpm")
     pnpm test
 
+browsers: (_require "node" "pnpm")
+    node scripts/check-browser-downloads.mjs
+    pnpm exec playwright install chromium webkit
+
+e2e: (_require "pnpm")
+    pnpm test:e2e
+
 precommit: (_require "pre-commit")
     pre-commit run --all-files
 

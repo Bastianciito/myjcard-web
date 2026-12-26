@@ -189,15 +189,16 @@ describe("WP-008 the way out", () => {
   });
 
   it.each<[LogoutOutcome, string]>([
-    ["refused", messages.home.signOutRefused],
-    ["unavailable", messages.home.signOutFailed],
+    ["refused", messages.session.signOutRefused],
+    ["unavailable", messages.session.signOutFailed],
+    ["kept", messages.session.signOutKept],
   ])("wp008_a_failed_logout_stays_and_says_why %s", async (outcome, text) => {
     logOut.mockResolvedValue(outcome);
     render(<LogoutButton />);
     fireEvent.click(signOut());
     await screen.findByText(text);
     expect(replacePage).not.toHaveBeenCalled();
-    expect(signOut().textContent).toBe(messages.home.signOut);
+    expect(signOut().textContent).toBe(messages.session.signOut);
   });
 
   it("wp008_the_error_page_is_in_spanish_and_can_be_retried", () => {

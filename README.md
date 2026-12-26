@@ -2,7 +2,7 @@
 
 Web client of myjcard, a personal spaced-repetition web app. Next.js (App Router), React and TypeScript, styled with Tailwind CSS and shadcn/ui.
 
-Status: it has the login, a small home page and the way out; the other screens arrive in later work.
+Status: it has the login, the deck tree (`/decks`), the deck detail (`/decks/[id]`) and the study presets (`/settings/presets`); the other screens, study included, arrive in later work. `/` redirects to `/decks`.
 
 ## Requirements
 
@@ -50,9 +50,30 @@ The server sends `traceparent` only to the origin in `MYJCARD_API_INTERNAL_URL`.
 
 - `src/proxy.ts` sends every page without the `__Host-session` cookie to `/login`, without a return address. This is a convenience: the API decides on each request. The proxy never takes anyone away from `/login`, so a cookie that the API no longer accepts causes no loop.
 - A form sent before React has loaded reaches the proxy, which drops it and shows `/login` with an explanation. The password never reaches the page, the URL or a log.
-- After any 401, except the one of a wrong password, the client loads `/login` as a new page, which empties everything held in memory. On the server it redirects.
-- The client adds the CSRF token to every `POST`, `PUT`, `PATCH` and `DELETE` of the browser except the login, and callers never handle it. It lives only in memory and comes from `GET /api/v1/auth/me`. After `csrf_invalid` the client reads it again and repeats the call once. A Server Component must never pass it to a Client Component, because it would end up in the HTML.
+- After a 401, except the one of a wrong password, the browser asks `GET /api/v1/auth/me` once. The page stays, with its unsaved text, only if the answer is the same user it was opened for, for example after a new login in another tab; the change is never sent again by itself. Another user, an unknown one, an error or no answer load `/login` as a new page, which empties everything held in memory. On the server a 401 redirects.
+- The app layout tells the browser which user the page was opened for. Every read of the session is compared with it, also the one for the CSRF token, so nothing of this page is sent with the session of another user.
+- A logout that gets a 401 while the session is still good is not reported as done: the page stays and says so.
+- The client adds the CSRF token to every `POST`, `PUT`, `PATCH` and `DELETE` of the browser except the login, and callers never handle it. It lives only in memory and comes from `GET /api/v1/auth/me`. After `csrf_invalid` the client reads it again and repeats the call once, only for the user of the page. A Server Component must never pass it to a Client Component, because it would end up in the HTML.
 - A healthcheck must call `/login`: it needs no session or API, and answers 500 when `LOG_LEVEL` or `MYJCARD_API_INTERNAL_URL` is invalid, or the second is missing.
+
+## Screens
+
+- The preset of a deck is changed on its page (`/decks/[id]`).
+- Server Components read the deck screens and the browser sends every change, then asks the router to render them again. The presets screen reads and writes in the browser.
+- A change carries `If-Match` with the `version` that was read. After a 412 the screen reads the resource again, says what changed and waits for the user to repeat the change. Only the fields that the user changed are sent.
+- The errors of the API are translated by their `code` and field (`src/messages/es.ts`); the English texts of the API are never shown.
+- Colours follow the light or dark setting of the system.
+
+## End-to-end tests
+
+```sh
+just browsers
+just e2e
+```
+
+`just browsers` downloads Chromium and WebKit for Playwright; no package runs an install script. Playwright checks no hash of what it downloads, so the recipe refuses to run while `PLAYWRIGHT_DOWNLOAD_HOST`, a per-browser `PLAYWRIGHT_*_DOWNLOAD_HOST` or their `npm_config_*` forms are set, or with `NODE_TLS_REJECT_UNAUTHORIZED=0`. `just e2e` runs `next build` and `next start`, puts an HTTPS front with a throwaway certificate before it (it needs `openssl`), so the `__Host-` session cookie works as in production in both browsers, and answers the API with `tests/support/fake-api.ts`: the browser's calls through `page.route`, the server's through a local port. It uses ports 3110 to 3112. The unit tests use the same fake API.
+
+The WebKit of Playwright 1.66.1 crashes when it opens a page on macOS 26.0.1; run that project on Linux there (`just e2e` runs both).
 
 ## API client
 
@@ -90,6 +111,8 @@ const { data, error } = await apiClient().GET("/api/v1/healthz");
 | Recipe             | Does                                                                                                                   |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | `just check`       | Lockfile guard, frozen install, eslint, prettier, `tsc`, generated API types, vitest with 70 % coverage, pre-commit    |
+| `just browsers`    | Downloads the browsers of the end-to-end tests                                                                         |
+| `just e2e`         | Playwright in Chromium and WebKit against a simulated API, with axe-core; not part of `just check`                     |
 | `just build`       | `next build` with `output: "standalone"`                                                                               |
 | `just image`       | Builds `myjcard-web:local`                                                                                             |
 | `just image-check` | Builds the image and runs it read-only as `node`, checking the redirect to the login, the login page and its CSP nonce |
