@@ -18,6 +18,7 @@ import {
   type FakeState,
 } from "../../support/fake-api";
 import { description } from "../../support/described";
+import { holdNext, pressEscapeBeforeItsEvent } from "../../support/held";
 import { stubApi } from "../../support/stub-api";
 
 const refresh = vi.hoisted(() => vi.fn());
@@ -331,6 +332,44 @@ describe("WP-110 AC6 errors of a deck change", () => {
     confirm(messages.common.save);
     await closed();
     expect(state.decks[3]?.name).toBe("English");
+  });
+
+  it.each([messages.decks.rename, messages.common.delete])(
+    "wp110_ac7_a_late_answer_does_not_touch_a_later_dialog %s",
+    async (label) => {
+      await open();
+      const isDelete = label === messages.common.delete;
+      fireEvent.click(action("Kanji", label));
+      if (!isDelete) {
+        type(messages.decks.name, "漢字");
+      }
+      const held = holdNext(isDelete ? "DELETE" : "PATCH");
+      confirm(isDelete ? label : messages.common.save);
+      confirm(messages.common.cancel);
+      fireEvent.click(action("Inglés", messages.decks.rename));
+      type(messages.decks.name, "Sin guardar");
+      await held.release();
+      expect(
+        inDialog().getByLabelText<HTMLInputElement>(messages.decks.name).value,
+      ).toBe("Sin guardar");
+      expect(document.activeElement).not.toBe(
+        screen.getByRole("heading", {
+          name: messages.decks.heading,
+          hidden: true,
+        }),
+      );
+      expect(refresh).toHaveBeenCalled();
+    },
+  );
+
+  it("wp110_ac7_a_dialog_opened_before_the_last_close_event_stays_open", async () => {
+    await open();
+    const create = screen.getByRole("button", { name: messages.decks.create });
+    fireEvent.click(create);
+    const lateClose = pressEscapeBeforeItsEvent(dialog());
+    fireEvent.click(create);
+    lateClose();
+    expect(inDialog().getByLabelText(messages.decks.name)).toBeDefined();
   });
 
   it("wp110_ac7_a_401_of_a_change_leads_to_the_login", async () => {

@@ -14,6 +14,8 @@ import { DeckBranch, type DeckAction } from "./deck-tree";
 
 type DeckStatsItem = components["schemas"]["DeckStatsItem"];
 
+type Opened = DeckAction & { opening: number };
+
 export function DeckManager({
   decks,
   stats,
@@ -22,23 +24,34 @@ export function DeckManager({
   stats: DeckStatsItem[];
 }) {
   const router = useRouter();
-  const [action, setAction] = useState<DeckAction>();
+  const [action, setAction] = useState<Opened>();
+  const openings = useRef(0);
   const [deletions, setDeletions] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    if (deletions > 0) {
+    if (deletions > 0 && !document.querySelector("dialog[open]")) {
       heading.current?.focus();
     }
   }, [deletions]);
 
-  function close() {
-    setAction(undefined);
+  function open(next: DeckAction) {
+    openings.current += 1;
+    setAction({ ...next, opening: openings.current });
   }
 
-  function done() {
-    router.refresh();
-    close();
+  function close(opened: Opened) {
+    setAction((current) => (current === opened ? undefined : current));
+  }
+
+  function closing(opened: Opened) {
+    return {
+      onClose: () => close(opened),
+      onDone: () => {
+        router.refresh();
+        close(opened);
+      },
+    };
   }
 
   return (
@@ -51,7 +64,7 @@ export function DeckManager({
         >
           {messages.decks.heading}
         </h1>
-        <Button onClick={() => setAction({ kind: "create" })}>
+        <Button onClick={() => open({ kind: "create" })}>
           {messages.decks.create}
         </Button>
       </div>
@@ -61,37 +74,42 @@ export function DeckManager({
         <DeckBranch
           nodes={deckTree(decks)}
           counts={new Map(stats.map((item) => [item.deck_id, item]))}
-          onAction={setAction}
+          onAction={open}
         />
       )}
       {action?.kind === "create" && (
-        <NewDeck parent={action.deck} onDone={done} onClose={close} />
+        <NewDeck
+          key={action.opening}
+          parent={action.deck}
+          {...closing(action)}
+        />
       )}
       {action?.kind === "rename" && (
         <RenameDeck
+          key={action.opening}
           deck={action.deck}
           decks={decks}
-          onDone={done}
-          onClose={close}
+          {...closing(action)}
         />
       )}
       {action?.kind === "move" && (
         <MoveDeck
+          key={action.opening}
           deck={action.deck}
           decks={decks}
-          onDone={done}
-          onClose={close}
+          {...closing(action)}
         />
       )}
       {action?.kind === "delete" && (
         <DeleteDeck
+          key={action.opening}
           deck={action.deck}
           decks={decks}
+          onClose={() => close(action)}
           onDone={() => {
-            done();
+            closing(action).onDone();
             setDeletions((count) => count + 1);
           }}
-          onClose={close}
         />
       )}
     </main>

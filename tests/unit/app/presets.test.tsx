@@ -10,8 +10,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PresetsPage, { metadata } from "@/app/(app)/settings/presets/page";
 import { messages } from "@/messages/es";
 
-import { sampleState, uuid, type FakeState } from "../../support/fake-api";
+import {
+  preset,
+  sampleState,
+  uuid,
+  type FakeState,
+} from "../../support/fake-api";
 import { description } from "../../support/described";
+import {
+  holdNext,
+  pressEscapeBeforeItsEvent,
+  refuseNext,
+} from "../../support/held";
 import { stubApi } from "../../support/stub-api";
 
 const replacePage = vi.hoisted(() => vi.fn());
@@ -272,7 +282,7 @@ describe("WP-110 AC6 a preset changed in another tab", () => {
       expect(notice.textContent).toContain(messages.presets.changedElsewhere),
     );
     expect(notice.textContent).toContain(
-      "Tarjetas nuevas al día: antes «40», ahora «5».",
+      "Cartas nuevas al día: antes «40», ahora «5».",
     );
     expect(notice.textContent).toContain(
       "Enterrar hermanas nuevas: antes «no», ahora «sí».",
@@ -321,6 +331,63 @@ describe("WP-110 AC6 a preset changed in another tab", () => {
     save();
     expect(await screen.findByText(messages.presets.gone)).toBeDefined();
     await listed();
+  });
+
+  it("wp110_ac7_a_401_with_a_good_session_keeps_the_text_to_repeat", async () => {
+    await open();
+    click("Editar Intensivo");
+    type(fields.name.label, "Otro");
+    refuseNext("PATCH", 401, "unauthorized");
+    save();
+    expect(
+      await screen.findByText(messages.problems.unauthorized),
+    ).toBeDefined();
+    expect(field(fields.name.label).value).toBe("Otro");
+    expect(replacePage).not.toHaveBeenCalled();
+    save();
+    await listed();
+    expect(state.presets[1]?.name).toBe("Otro");
+  });
+
+  it.each(["Borrar Intensivo", "Editar Intensivo"])(
+    "wp110_ac7_a_late_answer_does_not_close_what_was_opened_later %s",
+    async (first) => {
+      await open({
+        presets: [
+          ...sampleState().presets,
+          preset({ id: uuid(902), name: "Lento", is_default: false }),
+        ],
+      });
+      const isDelete = first.startsWith("Borrar");
+      click(first);
+      if (!isDelete) {
+        type(fields.name.label, "Primero");
+      }
+      const held = holdNext(isDelete ? "DELETE" : "PATCH");
+      if (isDelete) {
+        fireEvent.click(
+          within(screen.getByRole("dialog")).getByRole("button", {
+            name: messages.common.delete,
+          }),
+        );
+      } else {
+        save();
+      }
+      click(messages.common.cancel);
+      click("Editar Lento");
+      type(fields.name.label, "Sin guardar");
+      await held.release();
+      expect(field(fields.name.label).value).toBe("Sin guardar");
+    },
+  );
+
+  it("wp110_ac7_a_delete_opened_before_the_last_close_event_stays_open", async () => {
+    await open();
+    click("Borrar Intensivo");
+    const lateClose = pressEscapeBeforeItsEvent(screen.getByRole("dialog"));
+    click("Borrar Intensivo");
+    lateClose();
+    expect(screen.getByRole("dialog")).toBeDefined();
   });
 
   it("wp110_ac7_a_401_leads_to_the_login", async () => {

@@ -18,6 +18,7 @@ type Call = (path: string, init?: unknown) => Promise<{ response: Response }>;
 let session: string;
 let answer: Answer;
 let requests: Request[];
+let isExpired: boolean;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status });
@@ -49,11 +50,18 @@ beforeEach(() => {
   session = "one";
   answer = checkToken;
   requests = [];
+  isExpired = false;
   vi.stubGlobal("fetch", async (request: Request) => {
     requests.push(request.clone() as Request);
-    return new URL(request.url).pathname === ME
-      ? json(200, { user: { username: "ana" }, csrf_token: `token-${session}` })
-      : answer(request);
+    if (new URL(request.url).pathname !== ME) {
+      return answer(request);
+    }
+    return isExpired
+      ? problem(401, "unauthorized")
+      : json(200, {
+          user: { username: "ana" },
+          csrf_token: `token-${session}`,
+        });
   });
 });
 
@@ -267,9 +275,11 @@ describe("WP-008 an expired session leads to the login", () => {
   it("wp008_a_401_forgets_the_token_and_replaces_the_page", async () => {
     await post();
     answer = () => problem(401, "unauthorized");
+    isExpired = true;
     expect((await post(LOGOUT, {})).response.status).toBe(401);
     expect(replacePage.mock.calls).toEqual([["/login"]]);
     answer = checkToken;
+    isExpired = false;
     requests = [];
     await post();
     expect(paths()[0]).toBe(`GET ${ME}`);
@@ -277,6 +287,7 @@ describe("WP-008 an expired session leads to the login", () => {
 
   it("wp008_a_401_of_a_read_leads_to_the_login", async () => {
     answer = () => problem(401, "unauthorized");
+    isExpired = true;
     await apiClient().GET("/api/v1/healthz");
     expect(replacePage.mock.calls).toEqual([["/login"]]);
   });
@@ -300,5 +311,41 @@ describe("WP-008 an expired session leads to the login", () => {
     requests = [];
     await post();
     expect(paths()).toEqual(["POST /api/v1/decks"]);
+  });
+});
+
+describe("WP-110 AC7 a 401 of a session that is still good", () => {
+  it("wp110_ac7_checks_the_session_once_and_stays", async () => {
+    await post();
+    answer = () => problem(401, "unauthorized");
+    requests = [];
+    expect((await post()).response.status).toBe(401);
+    expect(paths()).toEqual(["POST /api/v1/decks", `GET ${ME}`]);
+    expect(replacePage).not.toHaveBeenCalled();
+  });
+
+  it("wp110_ac7_the_repeated_change_reads_the_new_token", async () => {
+    await post();
+    session = "two";
+    answer = () => problem(401, "unauthorized");
+    await post();
+    answer = checkToken;
+    requests = [];
+    expect((await post()).response.status).toBe(204);
+    expect(paths()).toEqual([`GET ${ME}`, "POST /api/v1/decks"]);
+  });
+
+  it.each([
+    ["the session is gone", () => Promise.resolve(problem(401, "x"))],
+    ["the check fails", () => Promise.resolve(problem(503, "not_ready"))],
+    ["the check gets no answer", () => Promise.reject(new TypeError("off"))],
+  ])("wp110_ac7_leaves_when %s", async (_name, check) => {
+    vi.stubGlobal("fetch", async (request: Request) =>
+      new URL(request.url).pathname === ME
+        ? check()
+        : problem(401, "unauthorized"),
+    );
+    await apiClient().GET("/api/v1/healthz");
+    expect(replacePage.mock.calls).toEqual([["/login"]]);
   });
 });

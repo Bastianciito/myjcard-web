@@ -44,7 +44,7 @@ test("wp110_ac6_a_preset_changed_in_another_tab", async ({ page, api }) => {
   const save = page.getByRole("button", { name: messages.common.save });
   await save.click();
   await expect(page.getByRole("status")).toContainText(
-    "Tarjetas nuevas al día: antes «40», ahora «5».",
+    "Cartas nuevas al día: antes «40», ahora «5».",
   );
   await expect(page.getByLabel(fields.new_per_day.label)).toHaveValue("5");
   await save.click();
@@ -54,4 +54,34 @@ test("wp110_ac6_a_preset_changed_in_another_tab", async ({ page, api }) => {
     new_per_day: 5,
     reviews_per_day: 300,
   });
+});
+
+test("wp110_ac7_a_401_with_a_good_session_keeps_the_unsaved_text", async ({
+  page,
+  api,
+}) => {
+  void api;
+  await page.goto("/settings/presets");
+  await page.getByRole("button", { name: "Editar Intensivo" }).click();
+  const name = page.getByLabel(fields.name.label, { exact: true });
+  await name.fill("Sin guardar");
+  await page.route(
+    "**/api/v1/presets/*",
+    (route) =>
+      route.fulfill({
+        status: 401,
+        contentType: "application/problem+json",
+        body: JSON.stringify({ code: "unauthorized", status: 401 }),
+      }),
+    { times: 1 },
+  );
+  const save = page.getByRole("button", { name: messages.common.save });
+  await save.click();
+  await expect(page.getByText(messages.problems.unauthorized)).toBeVisible();
+  await expect(page).toHaveURL("/settings/presets");
+  await expect(name).toHaveValue("Sin guardar");
+  await save.click();
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Sin guardar" }),
+  ).toBeVisible();
 });

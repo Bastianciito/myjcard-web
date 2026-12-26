@@ -8,8 +8,10 @@ import { apiClient } from "@/lib/api/client";
 import { allDecks, allPresets, required } from "@/lib/api/lists";
 import { attempt } from "@/lib/api/outcome";
 import { deckLineage } from "@/lib/decks/tree";
-import { deckPagePath, DECKS_PATH, PRESETS_PATH } from "@/lib/paths";
+import { deckPagePath, DECKS_PATH } from "@/lib/paths";
 import { messages } from "@/messages/es";
+
+import { DeckPreset } from "./deck-preset";
 
 export const metadata: Metadata = { title: messages.deck.title };
 
@@ -31,9 +33,6 @@ export default async function DeckPage({ params }: DeckPageProps) {
   if (!stats.ok && stats.failure.status === 404) {
     notFound();
   }
-  const preset = required(presets, "the presets").find(
-    (item) => item.id === deck.preset_id,
-  );
   const above = deckLineage(decks, deck.id).slice(0, -1);
   return (
     <main className="mx-auto flex max-w-2xl flex-col items-start gap-6 px-4 py-6">
@@ -66,14 +65,12 @@ export default async function DeckPage({ params }: DeckPageProps) {
         <h2 className="text-lg font-medium">{messages.deck.counters}</h2>
         <DeckCounters counts={required(stats, "the deck counters")} />
       </section>
-      {preset && (
-        <section className="flex flex-col gap-2">
-          <h2 className="text-lg font-medium">{messages.deck.preset}</h2>
-          <Link href={PRESETS_PATH} className="underline underline-offset-4">
-            {preset.name}
-          </Link>
-        </section>
-      )}
+      <DeckPreset
+        key={deck.id}
+        deck={deck}
+        decks={decks}
+        presets={required(presets, "the presets")}
+      />
       <div className="flex flex-col items-start gap-2">
         <Button size="lg" disabled aria-describedby="study-unavailable">
           {messages.deck.study}

@@ -180,3 +180,26 @@ test("wp110_ac7_a_deck_is_created_and_deleted_with_the_keyboard", async ({
   await page.keyboard.press("Enter");
   await expect(page.getByRole("group", { name: "Alemán" })).toBeVisible();
 });
+
+test("wp110_ac4_the_preset_of_a_deck_is_changed_on_its_page", async ({
+  page,
+  api,
+}) => {
+  await page.goto(`/decks/${uuid(4)}`);
+  await page
+    .getByLabel(messages.deck.changePreset)
+    .selectOption({ label: "Intensivo" });
+  await api.update((state) => {
+    Object.assign(state.decks[3]!, { name: "Anglais", version: 2 });
+  });
+  const save = page.getByRole("button", { name: messages.deck.savePreset });
+  await save.click();
+  await expect(page.getByRole("status")).toContainText(
+    "Nombre: antes «Inglés», ahora «Anglais».",
+  );
+  await save.click();
+  await expect(page.getByRole("link", { name: "Intensivo" })).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText(messages.deck.presetSaved);
+  const { state } = await api.read();
+  expect(state.decks[3]?.preset_id).toBe(uuid(901));
+});

@@ -50,12 +50,13 @@ The server sends `traceparent` only to the origin in `MYJCARD_API_INTERNAL_URL`.
 
 - `src/proxy.ts` sends every page without the `__Host-session` cookie to `/login`, without a return address. This is a convenience: the API decides on each request. The proxy never takes anyone away from `/login`, so a cookie that the API no longer accepts causes no loop.
 - A form sent before React has loaded reaches the proxy, which drops it and shows `/login` with an explanation. The password never reaches the page, the URL or a log.
-- After any 401, except the one of a wrong password, the client loads `/login` as a new page, which empties everything held in memory. On the server it redirects.
+- After a 401, except the one of a wrong password, the browser asks `GET /api/v1/auth/me` once. If the session is good, for example after a new login in another tab, the page stays with its unsaved text and the change can be repeated. Otherwise it loads `/login` as a new page, which empties everything held in memory. On the server a 401 redirects.
 - The client adds the CSRF token to every `POST`, `PUT`, `PATCH` and `DELETE` of the browser except the login, and callers never handle it. It lives only in memory and comes from `GET /api/v1/auth/me`. After `csrf_invalid` the client reads it again and repeats the call once. A Server Component must never pass it to a Client Component, because it would end up in the HTML.
 - A healthcheck must call `/login`: it needs no session or API, and answers 500 when `LOG_LEVEL` or `MYJCARD_API_INTERNAL_URL` is invalid, or the second is missing.
 
 ## Screens
 
+- The preset of a deck is changed on its page (`/decks/[id]`).
 - Server Components read the deck screens and the browser sends every change, then asks the router to render them again. The presets screen reads and writes in the browser.
 - A change carries `If-Match` with the `version` that was read. After a 412 the screen reads the resource again, says what changed and waits for the user to repeat the change. Only the fields that the user changed are sent.
 - The errors of the API are translated by their `code` and field (`src/messages/es.ts`); the English texts of the API are never shown.

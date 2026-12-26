@@ -120,10 +120,15 @@ function PresetItem({
 export function PresetSettings() {
   const [presets, setPresets] = useState<Listed>();
   const [editing, setEditing] = useState<{ preset?: Preset }>();
-  const [removing, setRemoving] = useState<Preset>();
+  const [removing, setRemoving] = useState<{
+    preset: Preset;
+    opening: number;
+  }>();
+  const openings = useRef(0);
   const [isGone, setIsGone] = useState(false);
   const [returns, setReturns] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
+  const opened = useRef<object>(undefined);
 
   const load = useCallback(async () => {
     const outcome = await allPresets();
@@ -143,20 +148,35 @@ export function PresetSettings() {
   }, [returns]);
 
   function backToList() {
+    opened.current = undefined;
     setEditing(undefined);
     setRemoving(undefined);
     setReturns((count) => count + 1);
   }
 
-  function reload() {
+  function finish(target: object, isGoneNow = false) {
+    if (opened.current !== target) {
+      void load();
+      return;
+    }
+    setIsGone(isGoneNow);
     setPresets(undefined);
     backToList();
     void load();
   }
 
   function edit(preset?: Preset) {
+    const target = { preset };
+    opened.current = target;
     setIsGone(false);
-    setEditing({ preset });
+    setEditing(target);
+  }
+
+  function remove(preset: Preset) {
+    openings.current += 1;
+    const target = { preset, opening: openings.current };
+    opened.current = target;
+    setRemoving(target);
   }
 
   return (
@@ -174,11 +194,8 @@ export function PresetSettings() {
       {editing ? (
         <PresetForm
           preset={editing.preset}
-          onDone={reload}
-          onGone={() => {
-            setIsGone(true);
-            reload();
-          }}
+          onDone={() => finish(editing)}
+          onGone={() => finish(editing, true)}
           onCancel={backToList}
         />
       ) : (
@@ -212,7 +229,7 @@ export function PresetSettings() {
                     key={preset.id}
                     preset={preset}
                     onEdit={() => edit(preset)}
-                    onRemove={() => setRemoving(preset)}
+                    onRemove={() => remove(preset)}
                   />
                 ))}
               </ul>
@@ -222,9 +239,14 @@ export function PresetSettings() {
       )}
       {removing && (
         <RemovePreset
-          preset={removing}
-          onDone={reload}
-          onClose={() => setRemoving(undefined)}
+          key={removing.opening}
+          preset={removing.preset}
+          onDone={() => finish(removing)}
+          onClose={() =>
+            setRemoving((current) =>
+              current === removing ? undefined : current,
+            )
+          }
         />
       )}
     </main>

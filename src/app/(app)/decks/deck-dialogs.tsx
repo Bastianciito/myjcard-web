@@ -7,14 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { useDeckChange } from "@/components/use-deck-change";
 import { apiClient } from "@/lib/api/client";
 import type { Deck } from "@/lib/api/lists";
 import { attempt, type Failure } from "@/lib/api/outcome";
 import { fullName, subdecks } from "@/lib/decks/tree";
 import { failureText } from "@/lib/failures";
 import { messages } from "@/messages/es";
-
-import { useDeckChange } from "./use-deck-change";
 
 type Closing = { onDone: () => void; onClose: () => void };
 type Editing = Closing & { deck: Deck; decks: Deck[] };

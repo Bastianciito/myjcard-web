@@ -18,7 +18,7 @@ function waitingTime(total: number): string {
 export const messages = {
   app: {
     title: "myjcard",
-    description: "Repaso espaciado personal con tarjetas, imágenes y audio.",
+    description: "Repaso espaciado personal con cartas, imágenes y audio.",
   },
   session: {
     signedInAs: (username: string) => `Has entrado como ${username}.`,
@@ -98,7 +98,7 @@ export const messages = {
         : `También se borrarán ${count} submazos:`,
     deleteNoSubdecks: "No tiene submazos.",
     deleteCards:
-      "No se perderá ninguna nota ni tarjeta: si el mazo o alguno de sus submazos tiene tarjetas, no se borra nada.",
+      "No se perderá ninguna nota ni carta: si el mazo o alguno de sus submazos tiene cartas, no se borra nada.",
     gone: "Ese mazo ya no existe.",
     changedElsewhere: "El mazo cambió en otra sesión.",
     changedName: (before: string, after: string) =>
@@ -106,6 +106,8 @@ export const messages = {
     changedParent: (before: string, after: string) =>
       `Dentro de: antes «${before}», ahora «${after}».`,
     changedPreset: "Ahora usa otro preajuste.",
+    changedPresetNames: (before: string, after: string) =>
+      `Preajuste: antes «${before}», ahora «${after}».`,
     repeat: "Revisa los datos y vuelve a confirmar.",
   },
   deck: {
@@ -113,6 +115,9 @@ export const messages = {
     path: "Ruta del mazo",
     counters: "Para hoy",
     preset: "Preajuste",
+    changePreset: "Cambiar de preajuste",
+    savePreset: "Guardar preajuste",
+    presetSaved: "Preajuste cambiado.",
     study: "Estudiar",
     studyUnavailable: "El estudio todavía no está disponible.",
   },
@@ -153,7 +158,7 @@ export const messages = {
     no: "no",
     choices: {
       tag_only: "Solo etiquetar",
-      suspend: "Suspender la tarjeta",
+      suspend: "Suspender la carta",
       mix: "Mezcladas",
       reviews_first: "Repasos primero",
       new_first: "Nuevas primero",
@@ -166,7 +171,7 @@ export const messages = {
           "El nombre debe tener de 1 a 100 caracteres, sin caracteres de control.",
       },
       new_per_day: {
-        label: "Tarjetas nuevas al día",
+        label: "Cartas nuevas al día",
         help: "De 0 a 9999.",
         invalid: "Escribe un número entero de 0 a 9999.",
       },
@@ -197,27 +202,27 @@ export const messages = {
       },
       leech_threshold: {
         label: "Umbral de sanguijuela",
-        help: "Fallos tras los que una tarjeta cuenta como sanguijuela: de 1 a 9999.",
+        help: "Fallos tras los que una carta cuenta como sanguijuela: de 1 a 9999.",
         invalid: "Escribe un número entero de 1 a 9999.",
       },
       leech_action: {
         label: "Qué hacer con una sanguijuela",
-        help: "Etiquetar la nota o además suspender la tarjeta.",
+        help: "Etiquetar la nota o además suspender la carta.",
         invalid: "Elige una de las opciones.",
       },
       new_review_mix: {
         label: "Orden de nuevas y repasos",
-        help: "Las tarjetas en aprendizaje siempre van primero.",
+        help: "Las cartas en aprendizaje siempre van primero.",
         invalid: "Elige una de las opciones.",
       },
       enable_fuzz: {
         label: "Variar un poco los intervalos",
-        help: "Evita que tarjetas vistas juntas vuelvan siempre juntas.",
+        help: "Evita que cartas vistas juntas vuelvan siempre juntas.",
         invalid: "Revisa esta opción.",
       },
       bury_new: {
         label: "Enterrar hermanas nuevas",
-        help: "No muestra el mismo día otra tarjeta nueva de la misma nota.",
+        help: "No muestra el mismo día otra carta nueva de la misma nota.",
         invalid: "Revisa esta opción.",
       },
       bury_review: {
@@ -227,7 +232,7 @@ export const messages = {
       },
       bury_interday: {
         label: "Enterrar hermanas en aprendizaje de varios días",
-        help: "No muestra el mismo día otra tarjeta en aprendizaje de la misma nota.",
+        help: "No muestra el mismo día otra carta en aprendizaje de la misma nota.",
         invalid: "Revisa esta opción.",
       },
       autoplay_audio: {
@@ -253,7 +258,7 @@ export const messages = {
     deck_not_found: "Ese mazo ya no existe.",
     preset_not_found: "Ese preajuste ya no existe.",
     deck_not_empty:
-      "No se puede borrar: el mazo o alguno de sus submazos tiene tarjetas.",
+      "No se puede borrar: el mazo o alguno de sus submazos tiene cartas.",
     preset_in_use: "No se puede borrar: hay mazos que usan este preajuste.",
     default_preset: "El preajuste por defecto no se puede borrar.",
     deck_too_deep: "Los mazos admiten como máximo 10 niveles.",
@@ -269,7 +274,8 @@ export const messages = {
     origin_rejected:
       "El servidor rechazó el cambio desde esta dirección. Abre myjcard en su dirección habitual.",
     content_too_large: "Los datos son demasiado grandes.",
-    unauthorized: "La sesión ha terminado. Vuelve a entrar.",
+    unauthorized:
+      "No se pudo completar porque la sesión cambió. Vuelve a intentarlo.",
     server: "El servidor ha fallado. Inténtalo de nuevo en unos segundos.",
     other:
       "No se pudo completar el cambio. Recarga la página e inténtalo de nuevo.",

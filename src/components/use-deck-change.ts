@@ -8,6 +8,10 @@ import type { components } from "@/lib/api/schema";
 import { fullName } from "@/lib/decks/tree";
 import { messages } from "@/messages/es";
 
+type PresetNames = (before: Deck, after: Deck) => Promise<string>;
+
+const unnamedPreset: PresetNames = async () => messages.decks.changedPreset;
+
 function differences(before: Deck, after: Deck, decks: Deck[]): string[] {
   const inside = ({ parent_id }: Deck) =>
     parent_id === null ? messages.decks.firstLevel : fullName(decks, parent_id);
@@ -16,11 +20,15 @@ function differences(before: Deck, after: Deck, decks: Deck[]): string[] {
       messages.decks.changedName(before.name, after.name),
     before.parent_id !== after.parent_id &&
       messages.decks.changedParent(inside(before), inside(after)),
-    before.preset_id !== after.preset_id && messages.decks.changedPreset,
   ].filter((line) => line !== false);
 }
 
-export function useDeckChange(deck: Deck, decks: Deck[], onDone: () => void) {
+export function useDeckChange(
+  deck: Deck,
+  decks: Deck[],
+  onDone: () => void,
+  describePreset: PresetNames = unnamedPreset,
+) {
   const router = useRouter();
   const [base, setBase] = useState(deck);
   const [changes, setChanges] = useState<string[]>();
@@ -43,7 +51,11 @@ export function useDeckChange(deck: Deck, decks: Deck[], onDone: () => void) {
       fail(fresh.failure);
       return;
     }
-    setChanges(differences(base, fresh.data, decks));
+    const lines = differences(base, fresh.data, decks);
+    if (base.preset_id !== fresh.data.preset_id) {
+      lines.push(await describePreset(base, fresh.data));
+    }
+    setChanges(lines);
     setBase(fresh.data);
     router.refresh();
   }
@@ -58,6 +70,9 @@ export function useDeckChange(deck: Deck, decks: Deck[], onDone: () => void) {
       }),
     );
     if (outcome.ok) {
+      setBase(outcome.data);
+      setChanges(undefined);
+      setIsSending(false);
       onDone();
       return;
     }

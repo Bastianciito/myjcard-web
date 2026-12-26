@@ -65,7 +65,7 @@ type Destination = {
   origin: string;
   middleware: Middleware[];
   needsCsrfToken: boolean;
-  leaveExpiredSession: () => void;
+  leaveExpiredSession: (answered: Response) => void | Promise<void>;
 };
 
 type UncheckedInit = { parseAs?: unknown } & Record<string, unknown>;
@@ -79,6 +79,22 @@ type UncheckedRequest = (
 const LOGIN_CALL_PATH = "/api/v1/auth/login";
 const SESSION_CALL: Call = { method: "GET", schemaPath: "/api/v1/auth/me" };
 
+const sessionReads = new WeakSet<Response>();
+
+async function readSession(to: Destination): Promise<ApiResult> {
+  const session = await sendOnce(to, SESSION_CALL, {});
+  sessionReads.add(session.response);
+  return session;
+}
+
+async function isSessionGood(): Promise<boolean> {
+  try {
+    return (await readSession(destination())).response.ok;
+  } catch {
+    return false;
+  }
+}
+
 function destination(): Destination {
   return typeof window === "undefined"
     ? {
@@ -91,9 +107,11 @@ function destination(): Destination {
         origin: window.location.origin,
         middleware: [],
         needsCsrfToken: true,
-        leaveExpiredSession: () => {
+        leaveExpiredSession: async (answered) => {
           forgetCsrfToken();
-          replacePage(LOGIN_PATH);
+          if (sessionReads.has(answered) || !(await isSessionGood())) {
+            replacePage(LOGIN_PATH);
+          }
         },
       };
 }
@@ -187,11 +205,11 @@ async function send(
     to.needsCsrfToken && isUnsafe && !isLogin
       ? await sendWithCsrf(
           (csrfToken) => sendOnce(to, call, init, csrfToken),
-          () => sendOnce(to, SESSION_CALL, {}),
+          () => readSession(to),
         )
       : await sendOnce(to, call, init);
   if (result.response.status === 401 && !isLogin) {
-    to.leaveExpiredSession();
+    await to.leaveExpiredSession(result.response);
   }
   return result;
 }
