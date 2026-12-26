@@ -98,6 +98,7 @@ export function useDeckChange(
   async function change(body: DeckChange) {
     setIsSending(true);
     setFailure(undefined);
+    setGoneParent(undefined);
     const outcome = await attempt(() =>
       apiClient().PATCH("/api/v1/decks/{deck_id}", {
         params: { path, header: { "If-Match": `"${base.version}"` } },

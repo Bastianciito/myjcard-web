@@ -644,3 +644,85 @@ describe("WP-110 AC3 the guards of a deck dialog", () => {
     ]);
   });
 });
+
+const link = (name: string) => screen.queryByRole("link", { name });
+
+async function deleteDeckNamed(name: string) {
+  fireEvent.click(action(name, messages.common.delete));
+  confirm(messages.common.delete);
+  await closed();
+}
+
+describe("WP-110 AC3 what the tree shows after a change", () => {
+  it("wp110_ac3_a_subdeck_moved_away_by_another_tab_stays_visible", async () => {
+    await open();
+    Object.assign(state.decks[2] ?? {}, { parent_id: uuid(4), version: 2 });
+    await deleteDeckNamed("Japonés");
+    await waitFor(() => expect(link("Kanji")).not.toBeNull());
+    expect(link("Japonés")).toBeNull();
+    expect(link("Vocabulario")).toBeNull();
+  });
+
+  it("wp110_ac3_a_deleted_deck_and_its_subdecks_leave_before_the_refresh", async () => {
+    await open();
+    refresh.mockReset();
+    await deleteDeckNamed("Japonés");
+    for (const name of ["Japonés", "Kanji", "Vocabulario"]) {
+      expect(link(name)).toBeNull();
+    }
+    expect(link("Inglés")).not.toBeNull();
+  });
+
+  it("wp110_ac6_a_newer_list_wins_over_what_this_tab_saved", async () => {
+    await open();
+    fireEvent.click(action("Inglés", messages.decks.rename));
+    type(messages.decks.name, "English");
+    confirm(messages.common.save);
+    await closed();
+    await screen.findByRole("link", { name: "English" });
+    Object.assign(state.decks[3] ?? {}, { name: "Anglais", version: 3 });
+    refresh();
+    expect(await screen.findByRole("link", { name: "Anglais" })).toBeDefined();
+  });
+
+  it("wp110_ac7_a_later_refresh_does_not_take_the_focus", async () => {
+    await open();
+    await deleteDeckNamed("Kanji");
+    await focused(heading);
+    const elsewhere = screen.getByRole("link", { name: "Inglés" });
+    elsewhere.focus();
+    state.decks.push(deck(60, "Nuevo"));
+    refresh();
+    await screen.findByRole("link", { name: "Nuevo" });
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("wp110_ac7_a_button_removed_after_closing_leaves_the_focus_on_the_heading", async () => {
+    await open();
+    const opener = action("Inglés", messages.decks.rename);
+    fireEvent.click(opener);
+    confirm(messages.common.cancel);
+    await focused(() => opener);
+    state.decks.pop();
+    refresh();
+    await waitFor(() => expect(link("Inglés")).toBeNull());
+    await focused(heading);
+  });
+});
+
+describe("WP-110 AC6 a gone destination is named only while it applies", () => {
+  it("wp110_ac6_the_next_failure_names_the_deck_it_is_about", async () => {
+    await open();
+    fireEvent.click(action("Kanji", messages.decks.move));
+    type(messages.decks.destination, uuid(4));
+    state.decks.pop();
+    confirm(messages.decks.move);
+    await inDialog().findByText("El mazo «Inglés» ya no existe.");
+    state.decks.splice(2, 1);
+    type(messages.decks.destination, "");
+    confirm(messages.decks.move);
+    expect(
+      await inDialog().findByText("El mazo «Kanji» ya no existe."),
+    ).toBeDefined();
+  });
+});

@@ -22,12 +22,17 @@ function upToDate(
   saved: ReadonlyMap<string, Deck>,
   removed: ReadonlySet<string>,
 ): Deck[] {
-  return listed
-    .filter(({ id }) => !removed.has(id))
-    .map((deck) => {
-      const newer = saved.get(deck.id);
-      return newer && newer.version > deck.version ? newer : deck;
-    });
+  const current = listed.map((deck) => {
+    const newer = saved.get(deck.id);
+    return newer && newer.version > deck.version ? newer : deck;
+  });
+  const hidden = new Set(
+    [...removed].flatMap((id) => [
+      id,
+      ...subdecks(current, id).map((below) => below.id),
+    ]),
+  );
+  return current.filter(({ id }) => !hidden.has(id));
 }
 
 export function DeckManager({
@@ -72,9 +77,8 @@ export function DeckManager({
     };
   }
 
-  function forget(deck: Deck) {
-    const gone = [deck, ...subdecks(decks, deck.id)].map(({ id }) => id);
-    setRemoved((current) => new Set([...current, ...gone]));
+  function forget({ id }: Deck) {
+    setRemoved((current) => new Set(current).add(id));
   }
 
   return (

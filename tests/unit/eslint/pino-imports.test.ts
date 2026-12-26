@@ -1,5 +1,5 @@
 import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 const eslint = new ESLint({
   cwd: new URL("../../..", import.meta.url).pathname,
@@ -13,6 +13,10 @@ async function restrictions(code: string, filePath: string) {
 }
 
 describe("WP-007 only the logger module imports pino", () => {
+  beforeAll(async () => {
+    await restrictions("export const a = 1;", "src/lib/example.ts");
+  }, 60_000);
+
   it.each([
     'import pino from "pino";\nexport const a = pino;',
     'import { pino as make } from "pino";\nexport const a = make;',
