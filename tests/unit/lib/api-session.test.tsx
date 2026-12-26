@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/lib/api/client";
 import { forgetCsrfToken } from "@/lib/api/csrf";
+import { setPageUser } from "@/lib/api/page-user";
 
 const replacePage = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/navigation", () => ({ replacePage }));
@@ -19,6 +20,7 @@ let session: string;
 let answer: Answer;
 let requests: Request[];
 let isExpired: boolean;
+let user: string | undefined;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status });
@@ -51,6 +53,8 @@ beforeEach(() => {
   answer = checkToken;
   requests = [];
   isExpired = false;
+  user = "ana";
+  setPageUser("ana");
   vi.stubGlobal("fetch", async (request: Request) => {
     requests.push(request.clone() as Request);
     if (new URL(request.url).pathname !== ME) {
@@ -59,7 +63,7 @@ beforeEach(() => {
     return isExpired
       ? problem(401, "unauthorized")
       : json(200, {
-          user: { username: "ana" },
+          user: { id: user, username: user },
           csrf_token: `token-${session}`,
         });
   });
@@ -233,7 +237,10 @@ describe("WP-008 a session read that ends after the token was forgotten", () => 
       if (new URL(request.url).pathname !== ME) {
         return new Response(null, { status: 204 });
       }
-      const access = json(200, { csrf_token: `token-${session}` });
+      const access = json(200, {
+        user: { id: "ana" },
+        csrf_token: `token-${session}`,
+      });
       await new Promise<void>((resolve) => releases.push(resolve));
       return access;
     });
@@ -347,5 +354,54 @@ describe("WP-110 AC7 a 401 of a session that is still good", () => {
     );
     await apiClient().GET("/api/v1/healthz");
     expect(replacePage.mock.calls).toEqual([["/login"]]);
+  });
+});
+
+describe("WP-110 AC7 a 401 keeps the page only for its own user", () => {
+  const unauthorized = () => problem(401, "unauthorized");
+  const changes = () => paths().filter((path) => !path.endsWith(ME));
+  const left = () => expect(replacePage).toHaveBeenCalledWith("/login");
+
+  it("wp110_ac7_another_user_leads_to_the_login", async () => {
+    await post();
+    user = "berta";
+    answer = unauthorized;
+    requests = [];
+    await post();
+    expect(paths()).toEqual(["POST /api/v1/decks", `GET ${ME}`]);
+    left();
+  });
+
+  it.each([
+    ["the page has no user", () => setPageUser(undefined)],
+    ["the answer has no user", () => (user = undefined)],
+  ])(
+    "wp110_ac7_an_unknown_user_leads_to_the_login when %s",
+    async (_n, lose) => {
+      lose();
+      answer = unauthorized;
+      await apiClient().GET("/api/v1/healthz");
+      left();
+    },
+  );
+
+  it("wp110_ac7_a_token_of_another_user_is_never_used_to_send_again", async () => {
+    await post();
+    user = "berta";
+    session = "two";
+    requests = [];
+    expect((await post()).response.status).toBe(401);
+    expect(paths()).toEqual(["POST /api/v1/decks", `GET ${ME}`]);
+    left();
+  });
+
+  it("wp110_ac7_nothing_is_sent_for_another_user_without_a_token", async () => {
+    user = "berta";
+    expect((await post()).response.status).toBe(401);
+    expect(changes()).toEqual([]);
+    left();
+    requests = [];
+    await post();
+    expect(changes()).toEqual([]);
   });
 });

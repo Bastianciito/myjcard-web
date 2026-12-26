@@ -24,6 +24,7 @@ export const messages = {
     signedInAs: (username: string) => `Has entrado como ${username}.`,
     signOut: "Salir",
     signingOut: "Saliendo…",
+    signOutKept: "La sesión sigue abierta. Vuelve a intentarlo.",
     signOutRefused:
       "El servidor no aceptó cerrar la sesión. Recarga la página e inténtalo de nuevo.",
     signOutFailed:

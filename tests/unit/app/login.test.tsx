@@ -191,6 +191,7 @@ describe("WP-008 the way out", () => {
   it.each<[LogoutOutcome, string]>([
     ["refused", messages.session.signOutRefused],
     ["unavailable", messages.session.signOutFailed],
+    ["kept", messages.session.signOutKept],
   ])("wp008_a_failed_logout_stays_and_says_why %s", async (outcome, text) => {
     logOut.mockResolvedValue(outcome);
     render(<LogoutButton />);

@@ -1,4 +1,4 @@
-import { apiClient } from "@/lib/api/client";
+import { apiClient, isSessionKept } from "@/lib/api/client";
 
 export type LoginOutcome =
   | "accepted"
@@ -8,7 +8,7 @@ export type LoginOutcome =
   | "unavailable"
   | { retryAfterSeconds: number | undefined };
 
-export type LogoutOutcome = "done" | "refused" | "unavailable";
+export type LogoutOutcome = "done" | "kept" | "refused" | "unavailable";
 
 type Credentials = { username: string; password: string };
 
@@ -43,6 +43,9 @@ export async function logIn(credentials: Credentials): Promise<LoginOutcome> {
 export async function logOut(): Promise<LogoutOutcome> {
   try {
     const { response } = await apiClient().POST("/api/v1/auth/logout");
+    if (isSessionKept(response)) {
+      return "kept";
+    }
     if (response.ok || response.status === 401) {
       return "done";
     }
@@ -52,10 +55,13 @@ export async function logOut(): Promise<LogoutOutcome> {
   }
 }
 
-export async function currentUsername(): Promise<string> {
+export async function currentUser(): Promise<{
+  id: string;
+  username: string;
+}> {
   const { data, response } = await apiClient().GET("/api/v1/auth/me");
   if (data === undefined) {
     throw new Error(`the session could not be read: ${response.status}`);
   }
-  return data.user.username;
+  return { id: data.user.id, username: data.user.username };
 }

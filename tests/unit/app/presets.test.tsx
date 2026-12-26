@@ -552,3 +552,17 @@ describe("WP-110 AC5 the guards of the presets", () => {
     await listed();
   });
 });
+
+describe("WP-110 AC7 the session changes to another user", () => {
+  it("wp110_ac7_unsaved_text_is_never_sent_as_berta", async () => {
+    await open();
+    click("Editar Intensivo");
+    type(fields.name.label, "Texto de Ana");
+    state.user = { id: uuid(998), username: "berta" };
+    refuseNext("PATCH", 401, "unauthorized");
+    save();
+    await waitFor(() => expect(replacePage).toHaveBeenCalledWith("/login"));
+    expect(api.changes()).toEqual([]);
+    expect(state.presets[1]?.name).toBe("Intensivo");
+  });
+});

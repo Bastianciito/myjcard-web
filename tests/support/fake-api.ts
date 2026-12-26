@@ -22,6 +22,7 @@ export type FakeState = {
   withCards: string[];
   pageSize: number;
   isExpired: boolean;
+  user?: { id: string; username: string };
 };
 
 const CREATED_AT = "2026-12-01T12:00:00Z";
@@ -560,7 +561,12 @@ export function answer(state: FakeState, request: FakeRequest): FakeAnswer {
   }
   const [, , , resource, ...rest] = request.path.split("/");
   if (resource === "auth") {
-    return rest[0] === "me" ? { status: 200, body: USER } : { status: 204 };
+    return rest[0] === "me"
+      ? {
+          status: 200,
+          body: { ...USER, user: { ...USER.user, ...state.user } },
+        }
+      : { status: 204 };
   }
   if (resource === "decks") {
     return decks(state, request, rest);

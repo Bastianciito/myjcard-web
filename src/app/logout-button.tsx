@@ -37,6 +37,7 @@ export function LogoutButton() {
           : messages.session.signOut}
       </Button>
       <p role="alert" className="text-sm text-destructive empty:-mt-3">
+        {state === "kept" && messages.session.signOutKept}
         {state === "refused" && messages.session.signOutRefused}
         {state === "unavailable" && messages.session.signOutFailed}
       </p>

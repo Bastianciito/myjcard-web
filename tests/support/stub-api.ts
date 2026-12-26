@@ -1,8 +1,9 @@
 import { vi } from "vitest";
 
 import { forgetCsrfToken } from "@/lib/api/csrf";
+import { setPageUser } from "@/lib/api/page-user";
 
-import { answer, type FakeAnswer, type FakeState } from "./fake-api";
+import { answer, uuid, type FakeAnswer, type FakeState } from "./fake-api";
 
 export type Sent = {
   method: string;
@@ -21,6 +22,7 @@ export function stubApi(state: FakeState) {
   const sent: Sent[] = [];
   const control = { isOffline: false };
   forgetCsrfToken();
+  setPageUser(uuid(999));
   vi.stubGlobal("fetch", async (request: Request) => {
     const url = new URL(request.url);
     const text = await request.text();

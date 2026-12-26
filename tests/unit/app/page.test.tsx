@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/lib/auth", () => ({
-  currentUsername: async () => "ana",
+  currentUser: async () => ({ id: "1", username: "ana" }),
   logOut: async () => "done",
 }));
 

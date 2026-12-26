@@ -21,6 +21,7 @@ import {
   errorsWithoutResponseText,
   type Call,
 } from "@/lib/api/errors";
+import { isPageUser } from "@/lib/api/page-user";
 import type { paths } from "@/lib/api/schema";
 import { forwardSession } from "@/lib/api/session";
 import { apiInternalUrl } from "@/lib/env";
@@ -81,8 +82,23 @@ const SESSION_CALL: Call = { method: "GET", schemaPath: "/api/v1/auth/me" };
 
 const sessionReads = new WeakSet<Response>();
 
+const keptSessions = new WeakSet<Response>();
+
+export function isSessionKept(answered: Response): boolean {
+  return keptSessions.has(answered);
+}
+
+function noSession(): ApiResult {
+  return {
+    error: { code: "unauthorized", status: 401 },
+    response: new Response(null, { status: 401 }),
+  };
+}
+
 async function readSession(to: Destination): Promise<ApiResult> {
-  const session = await sendOnce(to, SESSION_CALL, {});
+  const read = await sendOnce(to, SESSION_CALL, {});
+  const session =
+    read.response.ok && !isPageUser(read.data) ? noSession() : read;
   sessionReads.add(session.response);
   return session;
 }
@@ -109,7 +125,9 @@ function destination(): Destination {
         needsCsrfToken: true,
         leaveExpiredSession: async (answered) => {
           forgetCsrfToken();
-          if (sessionReads.has(answered) || !(await isSessionGood())) {
+          if (!sessionReads.has(answered) && (await isSessionGood())) {
+            keptSessions.add(answered);
+          } else {
             replacePage(LOGIN_PATH);
           }
         },

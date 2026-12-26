@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { forgetCsrfToken } from "@/lib/api/csrf";
+import { setPageUser } from "@/lib/api/page-user";
 import { logIn, logOut } from "@/lib/auth";
 
 const replacePage = vi.hoisted(() => vi.fn());
@@ -25,11 +26,14 @@ function problem(status: number, code: string, headers?: HeadersInit) {
 }
 
 const access = () =>
-  new Response(JSON.stringify({ user: {}, scopes: [], csrf_token: "t" }));
+  new Response(
+    JSON.stringify({ user: { id: "ana" }, scopes: [], csrf_token: "t" }),
+  );
 
 beforeEach(() => {
   requests = [];
   forgetCsrfToken();
+  setPageUser("ana");
   replacePage.mockClear();
 });
 
@@ -125,5 +129,34 @@ describe("WP-008 the logout call", () => {
     expect(await logOut()).toBe("refused");
     expect(await logOut()).toBe("unavailable");
     expect(await logOut()).toBe("unavailable");
+  });
+});
+
+describe("WP-110 AC7 a logout that got a 401", () => {
+  const unauthorized = () => problem(401, "unauthorized");
+  const other = () =>
+    new Response(
+      JSON.stringify({ user: { id: "berta" }, csrf_token: "other" }),
+    );
+
+  it("wp110_ac7_is_not_done_while_the_session_is_good", async () => {
+    answerWith(access(), unauthorized(), access());
+    expect(await logOut()).toBe("kept");
+    expect(replacePage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the session is gone", unauthorized],
+    ["another user has it", other],
+  ])("wp110_ac7_is_done_when %s", async (_name, check) => {
+    answerWith(access(), unauthorized(), check());
+    expect(await logOut()).toBe("done");
+    expect(replacePage).toHaveBeenCalledWith("/login");
+  });
+
+  it("wp110_ac7_never_closes_the_session_of_another_user", async () => {
+    answerWith(other(), new Response(null, { status: 204 }));
+    expect(await logOut()).toBe("done");
+    expect(requests.map(({ method }) => method)).toEqual(["GET"]);
   });
 });

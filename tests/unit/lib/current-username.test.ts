@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { currentUsername } from "@/lib/auth";
+import { currentUser } from "@/lib/auth";
 
 import { startApi, type ApiServer } from "./api-server";
 
@@ -28,8 +28,12 @@ afterEach(async () => {
 
 describe("WP-008 the server asks the API who is logged in", () => {
   it("wp008_it_gives_the_name_and_nothing_else", async () => {
-    answer(200, { user: { username: "ana" }, scopes: [], csrf_token: "LEAK" });
-    expect(await currentUsername()).toBe("ana");
+    answer(200, {
+      user: { id: "1", username: "ana", timezone: "LEAK" },
+      scopes: [],
+      csrf_token: "LEAK",
+    });
+    expect(await currentUser()).toEqual({ id: "1", username: "ana" });
     expect(api.requests[0]).toMatchObject({
       url: "/api/v1/auth/me",
       headers: { cookie: "__Host-session=abc" },
@@ -38,14 +42,14 @@ describe("WP-008 the server asks the API who is logged in", () => {
 
   it("wp008_an_expired_session_goes_to_login", async () => {
     answer(401, { code: "unauthorized" });
-    await expect(currentUsername()).rejects.toMatchObject({
+    await expect(currentUser()).rejects.toMatchObject({
       digest: "NEXT_REDIRECT;replace;/login;307;",
     });
   });
 
   it("wp008_another_failure_names_only_the_status", async () => {
     answer(503, { detail: "LEAK" });
-    await expect(currentUsername()).rejects.toThrow(
+    await expect(currentUser()).rejects.toThrow(
       /^the session could not be read: 503$/,
     );
   });
