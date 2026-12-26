@@ -32,11 +32,13 @@ export function LogoutButton() {
         aria-disabled={state === "sending"}
         onClick={leave}
       >
-        {state === "sending" ? messages.home.signingOut : messages.home.signOut}
+        {state === "sending"
+          ? messages.session.signingOut
+          : messages.session.signOut}
       </Button>
       <p role="alert" className="text-sm text-destructive">
-        {state === "refused" && messages.home.signOutRefused}
-        {state === "unavailable" && messages.home.signOutFailed}
+        {state === "refused" && messages.session.signOutRefused}
+        {state === "unavailable" && messages.session.signOutFailed}
       </p>
     </div>
   );

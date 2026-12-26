@@ -88,9 +88,9 @@ describe("WP-110 AC5 the preset form", () => {
   it("wp110_ac5_weights_are_21_numbers_or_the_ones_of_the_library", () => {
     const weights = Array.from({ length: 21 }, (_, at) => at / 10);
     const text = `[${weights.join(", ")}]`;
-    expect(
-      valuesOf({ ...newDraft(), fsrs_params: text }).fsrs_params,
-    ).toEqual(weights);
+    expect(valuesOf({ ...newDraft(), fsrs_params: text }).fsrs_params).toEqual(
+      weights,
+    );
     expect(valuesOf(newDraft()).fsrs_params).toBeNull();
   });
 
