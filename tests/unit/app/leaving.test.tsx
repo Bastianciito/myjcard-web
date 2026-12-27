@@ -9,6 +9,7 @@ import { replacePage } from "@/lib/navigation";
 import { messages } from "@/messages/es";
 
 import { box, click, notesState, shows, type } from "../../support/note-pages";
+import { holdNext } from "../../support/held";
 import { stubApi } from "../../support/stub-api";
 
 const push = vi.hoisted(() => vi.fn());
@@ -112,14 +113,82 @@ describe("WP-111 AC6 leaving with unsaved text asks first", () => {
     expect(ask).not.toHaveBeenCalled();
   });
 
-  it("wp111_ac6_going_back_asks_and_returns_on_no", async () => {
+  it.each([
+    ["back one step", 2, 1],
+    ["back two steps", 1, 2],
+    ["forward", 4, -1],
+  ])(
+    "wp111_ac6_going_elsewhere_in_history_returns_on_no %s",
+    async (_, reached, steps) => {
+      const entry = { index: 3 };
+      vi.stubGlobal("navigation", { currentEntry: entry });
+      await open();
+      type("Anverso", "gato");
+      ask.mockReturnValue(false);
+      entry.index = reached;
+      expect(goBack()).toBe(false);
+      expect(go).toHaveBeenCalledWith(steps);
+      expect(goBack()).toBe(false);
+      expect(ask).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("wp111_ac6_without_the_navigation_api_no_puts_the_address_back", async () => {
+    window.history.replaceState({ here: true }, "", "/notes/new");
     await open();
     type("Anverso", "gato");
     ask.mockReturnValue(false);
+    window.history.replaceState({ there: true }, "", "/notes");
     expect(goBack()).toBe(false);
-    expect(go).toHaveBeenCalledWith(1);
-    expect(goBack()).toBe(false);
-    expect(ask).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe("/notes/new");
+    expect(window.history.state).toEqual({ here: true });
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it("wp111_ac6_yes_on_back_releases_the_guard", async () => {
+    await open();
+    type("Anverso", "gato");
+    ask.mockReturnValue(true);
+    goBack();
+    expect(unload()).toBe(false);
+  });
+
+  it.each([
+    ["a link", () => follow()],
+    ["back", () => goBack()],
+  ])(
+    "wp111_ac6_the_guard_returns_if_the_new_page_never_arrives after %s",
+    async (_, leave) => {
+      await open();
+      type("Anverso", "gato");
+      ask.mockReturnValue(true);
+      leave();
+      type("Anverso", "gato negro");
+      expect(unload()).toBe(true);
+    },
+  );
+
+  it.each([
+    ["ctrl", { ctrlKey: true }],
+    ["meta", { metaKey: true }],
+    ["shift", { shiftKey: true }],
+    ["alt", { altKey: true }],
+    ["the middle button", { button: 1 }],
+  ])("wp111_ac6_a_link_opened_with %s asks_nothing", async (_, how) => {
+    await open();
+    type("Anverso", "gato");
+    fireEvent.click(screen.getByRole("link", { name: "fuera" }), how);
+    expect(ask).not.toHaveBeenCalled();
+    expect(unload()).toBe(true);
+  });
+
+  it("wp111_ac6_logging_out_releases_the_guard_while_it_is_sent", async () => {
+    await open();
+    type("Anverso", "gato");
+    ask.mockReturnValue(true);
+    holdNext("POST", "/auth/logout");
+    click(messages.session.signOut);
+    expect(unload()).toBe(false);
   });
 
   it("wp111_ac6_going_back_on_yes_reaches_the_router", async () => {

@@ -1,6 +1,14 @@
 import { expect, vi } from "vitest";
 
 export function holdNext(method: string, path = "/") {
+  return hold(method, path, "request");
+}
+
+export function holdAnswer(method: string, path = "/") {
+  return hold(method, path, "answer");
+}
+
+function hold(method: string, path: string, stage: "request" | "answer") {
   const working = globalThis.fetch;
   let release = () => {};
   let isArmed = true;
@@ -15,8 +23,13 @@ export function holdNext(method: string, path = "/") {
       return working(request);
     }
     isArmed = false;
-    await released;
+    if (stage === "request") {
+      await released;
+    }
     const response = await working(request);
+    if (stage === "answer") {
+      await released;
+    }
     answered();
     return response;
   });

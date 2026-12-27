@@ -20,6 +20,13 @@ export function deckName(decks: Deck[], id: string): string {
   return fullName(decks, id) || messages.decks.otherDeck;
 }
 
+export function newest(shown: Card[], answered: Card[]): Card[] {
+  return answered.map((card) => {
+    const known = shown.find(({ id }) => id === card.id);
+    return known && known.version > card.version ? known : card;
+  });
+}
+
 export function logicalDay(
   now: Date,
   timezone: string,

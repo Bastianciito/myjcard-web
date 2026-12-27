@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -12,8 +13,10 @@ import { messages } from "@/messages/es";
 
 import { uuid, type FakeState } from "../../support/fake-api";
 import { noteId } from "../../support/fake-notes";
+import { holdAnswer } from "../../support/held";
 import {
   box,
+  click,
   closed,
   confirm,
   inDialog,
@@ -55,6 +58,7 @@ const says = (text: string, name = "Directa") =>
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("WP-111 AC4 the cards of a note", () => {
@@ -160,5 +164,90 @@ describe("WP-111 AC4 the cards of a note", () => {
     api.control.isOffline = true;
     press(texts.suspend);
     await shows(messages.problems.offline);
+  });
+});
+
+describe("WP-111 AC4 the study day on the screen", () => {
+  const at = (instant: string) => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date(instant));
+  };
+  const buriedForToday = (ready: FakeState) => {
+    ready.notes[0]!.cards[0]!.buried_until = "2026-12-27";
+  };
+
+  it.each([
+    ["at 02:00 of the user", "2026-12-27T05:00:00Z", true],
+    ["at 04:00 of the user", "2026-12-27T07:00:00Z", false],
+  ])("wp111_ac4_a_burial_lasts_until_the_day_starts %s", async (_, now, is) => {
+    at(now);
+    await open(buriedForToday);
+    expect(row().textContent?.includes(texts.buried)).toBe(is);
+  });
+
+  it.each([
+    ["as time passes", () => vi.advanceTimersByTime(60_000)],
+    [
+      "when the tab is looked at again",
+      () => document.dispatchEvent(new Event("visibilitychange")),
+    ],
+  ])(
+    "wp111_ac4_a_page_left_open_follows_the_study_day %s",
+    async (_, happens) => {
+      at("2026-12-27T06:59:30Z");
+      await open(buriedForToday);
+      expect(row().textContent).toContain(texts.buried);
+      vi.setSystemTime(new Date("2026-12-27T07:00:00Z"));
+      act(() => void happens());
+      expect(row().textContent).not.toContain(texts.buried);
+    },
+  );
+});
+
+describe("WP-111 AC4 changes that cross each other", () => {
+  it("wp111_ac4_a_save_that_answers_late_keeps_the_newer_card", async () => {
+    await open();
+    const save = holdAnswer("PATCH", "/notes/");
+    type("Reverso", "いぬ");
+    click(messages.common.save);
+    press(texts.suspend);
+    await says(texts.suspended);
+    await save.release();
+    await shows(messages.note.saved);
+    expect(row().textContent).toContain(texts.suspended);
+    press(texts.unsuspend);
+    await waitFor(() =>
+      expect(row().textContent).not.toContain(texts.suspended),
+    );
+    expect(api.changes().at(-1)?.ifMatch).toBe('"2"');
+  });
+
+  it("wp111_ac4_a_second_change_of_a_busy_card_says_why_not", async () => {
+    await open();
+    const first = holdAnswer("PATCH", "/cards/");
+    press(texts.suspend);
+    press(texts.reset);
+    confirm(texts.reset);
+    await says(texts.busy);
+    expect(api.changes()).toHaveLength(1);
+    await first.release();
+    await says(texts.suspended);
+    expect(row().textContent).not.toContain(texts.busy);
+  });
+
+  it("wp111_ac4_a_change_confirmed_after_my_own_uses_its_version", async () => {
+    await open();
+    const first = holdAnswer("PATCH", "/cards/");
+    press(texts.suspend);
+    press(texts.reset);
+    await first.release();
+    confirm(texts.reset);
+    await waitFor(() => expect(api.changes()).toHaveLength(2));
+    expect(api.changes()[1]).toMatchObject({
+      ifMatch: '"2"',
+      body: { reset: true },
+    });
+    await closed();
+    expect(screen.queryByText(texts.changedElsewhere)).toBeNull();
   });
 });

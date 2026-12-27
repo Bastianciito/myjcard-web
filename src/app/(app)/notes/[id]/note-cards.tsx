@@ -16,6 +16,7 @@ import {
   deckName,
   dueDate,
   isBuried,
+  newest,
   type Card,
 } from "@/lib/notes/cards";
 import { messages } from "@/messages/es";
@@ -182,7 +183,7 @@ export function NoteCards({
       setMessage({ cardId: card.id, problem: failureText(fresh.failure) });
       return;
     }
-    onCards(() => fresh.data.cards);
+    onCards((shown) => newest(shown, fresh.data.cards));
     const now = fresh.data.cards.find(({ id }) => id === card.id);
     if (now === undefined) {
       setIsGone(true);
@@ -211,6 +212,7 @@ export function NoteCards({
   async function change(card: Card, body: CardUpdate) {
     setAsked(undefined);
     if (sending.current.has(card.id)) {
+      setMessage({ cardId: card.id, problem: texts.busy });
       return;
     }
     sending.current.add(card.id);
@@ -229,6 +231,10 @@ export function NoteCards({
       onCards((current) =>
         current.map((one) => (one.id === card.id ? outcome.data : one)),
       );
+      setAsked((open) =>
+        open?.card.id === card.id ? { ...open, card: outcome.data } : open,
+      );
+      setMessage(undefined);
     } else {
       await explain(card, outcome.failure);
     }

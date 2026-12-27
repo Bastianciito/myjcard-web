@@ -50,6 +50,7 @@ export default async function NotePage({
       decks={required(decks, "the decks")}
       today={logicalDay(new Date(), clock.timezone, clock.dayStartHour)}
       timezone={clock.timezone}
+      dayStartHour={clock.dayStartHour}
     />
   );
 }

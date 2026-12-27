@@ -47,6 +47,8 @@ export function useUnsavedGuard(isDirty: boolean): void {
     }
     holdUnsaved();
     const openedAt = entryIndex();
+    const openedUrl = window.location.href;
+    const openedState: unknown = window.history.state;
     let isReturning = false;
 
     function beforeUnload(event: BeforeUnloadEvent) {
@@ -81,20 +83,26 @@ export function useUnsavedGuard(isDirty: boolean): void {
         return;
       }
       event.stopImmediatePropagation();
-      isReturning = true;
       const now = entryIndex();
-      const back =
-        openedAt === undefined || now === undefined ? 1 : openedAt - now;
-      window.history.go(back);
+      if (openedAt === undefined || now === undefined) {
+        window.history.pushState(openedState, "", openedUrl);
+        return;
+      }
+      isReturning = true;
+      window.history.go(openedAt - now);
     }
 
     window.addEventListener("beforeunload", beforeUnload);
     window.addEventListener("click", click, true);
+    window.addEventListener("input", holdUnsaved, true);
+    window.addEventListener("change", holdUnsaved, true);
     onTraversal(popState);
     return () => {
       releaseUnsaved();
       window.removeEventListener("beforeunload", beforeUnload);
       window.removeEventListener("click", click, true);
+      window.removeEventListener("input", holdUnsaved, true);
+      window.removeEventListener("change", holdUnsaved, true);
       onTraversal(undefined);
     };
   }, [isDirty]);

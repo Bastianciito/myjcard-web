@@ -7,7 +7,7 @@ import { messages } from "@/messages/es";
 import { emptyState, uuid, type FakeState } from "../../support/fake-api";
 import { CLOZE_ID, noteId, REVERSIBLE_ID } from "../../support/fake-notes";
 import { description } from "../../support/described";
-import { holdNext, refuseNext } from "../../support/held";
+import { holdAnswer, holdNext, refuseNext } from "../../support/held";
 import { box, click, notesState, shows, type } from "../../support/note-pages";
 import { stubApi } from "../../support/stub-api";
 
@@ -96,6 +96,18 @@ describe("WP-111 AC3 a new note", () => {
         .getAttribute("href"),
     ).toBe(`/notes/${state.notes.at(-1)?.id}`);
     expect(noteId(1)).not.toBe(state.notes.at(-1)?.id);
+  });
+
+  it("wp111_ac6_tags_typed_while_a_note_is_saved_are_kept", async () => {
+    await open();
+    type("Anverso", "gato");
+    type(messages.note.tags, "n5");
+    const answer = holdAnswer("POST", "/notes");
+    add();
+    type(messages.note.tags, "n5 otra");
+    await answer.release();
+    await shows(messages.note.created);
+    expect(box(messages.note.tags).value).toBe("n5 otra");
   });
 
   it("wp111_ac3_a_duplicate_shows_next_to_the_first_field", async () => {

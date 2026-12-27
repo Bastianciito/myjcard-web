@@ -7,7 +7,7 @@ import { messages } from "@/messages/es";
 import { uuid, type FakeState } from "../../support/fake-api";
 import { noteId } from "../../support/fake-notes";
 import { description } from "../../support/described";
-import { holdNext, refuseNext } from "../../support/held";
+import { holdAnswer, holdNext, refuseNext } from "../../support/held";
 import {
   box,
   click,
@@ -304,6 +304,72 @@ describe("WP-111 AC6 unsaved text survives", () => {
     await shows(messages.note.removedField("Reverso"));
     expect(screen.getByText("mío")).toBeDefined();
     expect(box("Dorso").value).toBe("inu");
+  });
+
+  function renameSecondField() {
+    Object.assign(stored(), {
+      fields: { Anverso: "perro", Dorso: "inu" },
+      version: stored().version + 1,
+    });
+    state.noteTypes[1]!.fields[1]!.name = "Dorso";
+    state.noteTypes[1]!.templates[1]!.front = "Dorso";
+  }
+
+  it("wp111_ac6_the_text_of_a_removed_field_stays_until_discarded", async () => {
+    await open();
+    type("Reverso", "mío");
+    type("Anverso", "gato");
+    renameSecondField();
+    save();
+    await shows(messages.note.removedField("Reverso"));
+    save();
+    await shows(messages.note.saved);
+    expect(screen.getByText("mío")).toBeDefined();
+    click(messages.note.discardOf("Reverso"));
+    expect(screen.queryByText("mío")).toBeNull();
+  });
+
+  it("wp111_ac6_the_text_of_a_removed_field_is_guarded", async () => {
+    await open();
+    type("Reverso", "mío");
+    renameSecondField();
+    save();
+    await shows(messages.note.removedField("Reverso"));
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+  });
+
+  it("wp111_ac6_a_412_keeps_tags_of_mine", async () => {
+    await open();
+    type(messages.note.tags, "mía");
+    elsewhere({}, ["suya"]);
+    save();
+    await shows(messages.note.changedElsewhere);
+    expect(box(messages.note.tags).value).toBe("mía");
+  });
+
+  it("wp111_ac6_text_typed_while_a_412_is_read_is_kept", async () => {
+    await open();
+    type("Reverso", "mío");
+    elsewhere({ Anverso: "suyo" });
+    const read = holdNext("GET", "/notes/");
+    save();
+    await waitFor(() => expect(api.changes()).toHaveLength(1));
+    type("Reverso", "mío y más");
+    await read.release();
+    await shows(messages.note.changedElsewhere);
+    expect(box("Reverso").value).toBe("mío y más");
+  });
+
+  it("wp111_ac4_a_double_press_deletes_once", async () => {
+    await open();
+    const answer = holdAnswer("DELETE", "/notes/");
+    click(messages.note.delete);
+    confirm(messages.common.delete);
+    confirm(messages.common.deleting);
+    await answer.release();
+    expect(api.changes()).toHaveLength(1);
   });
 
   it("wp111_ac6_a_note_deleted_elsewhere_keeps_my_text", async () => {

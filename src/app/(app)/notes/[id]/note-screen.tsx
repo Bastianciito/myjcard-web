@@ -9,12 +9,13 @@ import { NoteFields } from "@/components/note-fields";
 import { Button } from "@/components/ui/button";
 import { UntilStarted } from "@/components/until-started";
 import { useErrorFocus } from "@/components/use-error-focus";
+import { useStudyDay } from "@/components/use-study-day";
 import { useUnsavedGuard } from "@/components/use-unsaved-guard";
 import { apiClient } from "@/lib/api/client";
 import type { Deck } from "@/lib/api/lists";
 import { attempt, type Failure } from "@/lib/api/outcome";
 import type { components } from "@/lib/api/schema";
-import type { Card } from "@/lib/notes/cards";
+import { newest, type Card } from "@/lib/notes/cards";
 import {
   draftOf,
   isEdited,
@@ -70,12 +71,14 @@ export function NoteScreen({
   decks,
   today,
   timezone,
+  dayStartHour,
 }: {
   note: Note;
   noteType: NoteType;
   decks: Deck[];
   today: string;
   timezone: string;
+  dayStartHour: number;
 }) {
   const router = useRouter();
   const [type, setType] = useState(noteType);
@@ -92,9 +95,14 @@ export function NoteScreen({
   const [isSending, setIsSending] = useState(false);
   const path = { note_id: note.id };
   const names = type.fields.map(({ name }) => name);
+  const day = useStudyDay(today, timezone, dayStartHour);
 
   useUnsavedGuard(isEdited(names, base, draft) || removed.length > 0);
   useErrorFocus(errors);
+
+  function takeCards(answered: Card[]) {
+    setCards((shown) => newest(shown, answered));
+  }
 
   function show(next: Draft) {
     latest.current = next;
@@ -139,7 +147,7 @@ export function NoteScreen({
     setRemoved((current) => [...current, ...merged.removed]);
     setType(freshType.data);
     setBase(saved);
-    setCards(fresh.data.cards);
+    takeCards(fresh.data.cards);
     return { cards: fresh.data.cards, changes: merged.changes };
   }
 
@@ -155,7 +163,7 @@ export function NoteScreen({
         fail(fresh.failure);
         return;
       }
-      setCards(fresh.data.cards);
+      takeCards(fresh.data.cards);
       if (!namesAll(fresh.data.cards)) {
         fail(failure, update);
         return;
@@ -185,9 +193,8 @@ export function NoteScreen({
           : current,
       );
       setBase(saved);
-      setCards(outcome.data.cards);
+      takeCards(outcome.data.cards);
       setConflict(undefined);
-      setRemoved([]);
       setNotice(texts.saved);
       if (isUntouched) {
         router.refresh();
@@ -256,6 +263,20 @@ export function NoteScreen({
                 <p className="border-l pl-3 font-normal break-words whitespace-pre-wrap">
                   {text}
                 </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="self-start"
+                  aria-label={texts.discardOf(field)}
+                  onClick={() =>
+                    setRemoved((current) =>
+                      current.filter((one) => one.field !== field),
+                    )
+                  }
+                >
+                  {messages.common.discard}
+                </Button>
               </div>
             ))}
           </div>
@@ -295,7 +316,7 @@ export function NoteScreen({
         cards={cards}
         onCards={setCards}
         decks={decks}
-        today={today}
+        today={day}
         timezone={timezone}
       />
       <Button variant="outline" onClick={() => setIsDeleting(true)}>

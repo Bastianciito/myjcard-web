@@ -59,6 +59,7 @@ export const messages = {
       "No se pudo conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.",
   },
   common: {
+    discard: "Descartar",
     cancel: "Cancelar",
     save: "Guardar",
     saving: "Guardando…",
@@ -338,6 +339,7 @@ export const messages = {
     changedNothingVisible: "Se guardó otro cambio sin diferencias en el texto.",
     changedValue: (label: string) => `${label} cambió. Ahora dice:`,
     keptMine: "Tú también lo cambiaste: se guardará tu texto.",
+    discardOf: (label: string) => `Descartar el texto de «${label}»`,
     removedField: (label: string) =>
       `El campo «${label}» ya no existe. Este era tu texto:`,
     emptyValue: "(vacío)",
@@ -402,6 +404,7 @@ export const messages = {
       move: "Mover",
       reset: "Reiniciar",
       actionOf: (action: string, card: string) => `${action}: ${card}`,
+      busy: "Hay otro cambio de esta carta en marcha. Repite cuando termine.",
       moveTitle: (card: string) => `Mover ${card}`,
       destination: "Mazo de destino",
       resetTitle: (card: string) => `Reiniciar ${card}`,
