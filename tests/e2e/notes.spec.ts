@@ -73,6 +73,26 @@ test("wp111_ac2_search_pages_and_their_texts", async ({ page, api }) => {
   await expect(page.getByText("prop:lapses>3")).toBeVisible();
 });
 
+test("wp111_ac2_an_old_page_fetches_nothing_on_its_own", async ({
+  page,
+  api,
+}) => {
+  await api.seed(notesState());
+  const searches: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).searchParams.get("q") === "perro") {
+      searches.push(request.url());
+    }
+  });
+  await page.goto("/notes?q=perro&cursor=old");
+  await expect(
+    page.getByRole("link", { name: messages.notes.firstPage }),
+  ).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(1000);
+  expect(searches).toHaveLength(1);
+});
+
 test("wp111_ac3_a_note_is_added_and_then_another", async ({ page, api }) => {
   await api.seed(notesState());
   await page.goto("/notes");
@@ -303,9 +323,10 @@ test("wp111_ac9_a_frame_that_comes_back_with_another_user_leaves", async ({
   await deck.getByRole("button", { name: messages.decks.rename }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel(messages.decks.name).fill("English");
-  const rendered = page.waitForResponse(
-    (response) => response.request().headers()["rsc"] === "1",
-  );
+  const rendered = page.waitForResponse((response) => {
+    const headers = response.request().headers();
+    return headers["rsc"] === "1" && !("next-router-prefetch" in headers);
+  });
   await press(page, messages.common.save);
   await expect(dialog).toBeHidden();
   await (await rendered).finished();
