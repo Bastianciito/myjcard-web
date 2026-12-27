@@ -348,6 +348,7 @@ test("wp111_ac9_a_frame_that_comes_back_with_another_user_leaves", async ({
 test("wp111_ac10_a_note_is_added_with_the_keyboard", async ({ page, api }) => {
   await api.seed(notesState());
   await page.goto("/notes/new");
+  await expect(field(page, "Anverso")).toBeEnabled();
   await field(page, "Anverso").focus();
   await page.keyboard.type("gato");
   await page.keyboard.press("Tab");

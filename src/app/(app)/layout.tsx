@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { LogoutButton } from "@/app/logout-button";
+import { UntilStarted } from "@/components/until-started";
 import { currentUser } from "@/lib/auth";
 import { messages } from "@/messages/es";
 
@@ -21,7 +22,9 @@ export default async function AppLayout({
             <p className="break-all text-muted-foreground">
               {messages.session.signedInAs(username)}
             </p>
-            <LogoutButton />
+            <UntilStarted>
+              <LogoutButton />
+            </UntilStarted>
           </div>
         </div>
       </header>

@@ -27,15 +27,17 @@ async function openUnstarted(page: Page, path: string) {
   return start;
 }
 
-async function startedAfter(
-  page: Page,
+async function startWithDisabledControls(
   start: () => void,
-  typing: () => Promise<void>,
+  ...controls: Locator[]
 ) {
-  const typed = typing();
-  await Promise.race([typed, page.waitForTimeout(1500)]);
-  start();
-  await typed;
+  try {
+    for (const control of controls) {
+      await expect(control).toBeDisabled();
+    }
+  } finally {
+    start();
+  }
 }
 
 async function started(element: Locator) {
@@ -62,12 +64,19 @@ test("wp111_ac6_text_typed_before_the_page_starts_reaches_a_new_note", async ({
 }) => {
   await api.seed(notesState());
   const start = await openUnstarted(page, "/notes/new");
-  await startedAfter(page, start, async () => {
-    await page.getByLabel(messages.note.deck).selectOption(uuid(3));
-    await field(page, "Anverso").fill("日本語の勉強");
-    await field(page, "Reverso").fill("estudio");
-    await field(page, messages.note.tags).fill("n5");
-  });
+  await startWithDisabledControls(
+    start,
+    page.getByLabel(messages.note.deck),
+    field(page, "Anverso"),
+    field(page, "Reverso"),
+    field(page, messages.note.tags),
+    button(page, messages.note.create),
+  );
+  await page.getByLabel(messages.note.deck).selectOption(uuid(3));
+  await field(page, "Anverso").fill("日本語の勉強");
+  await field(page, "Reverso").fill("estudio");
+  await field(page, messages.note.tags).fill("n5");
+
   await started(field(page, "Anverso"));
   await button(page, messages.note.create).click();
   await expect(page.getByText(messages.note.created)).toBeVisible();
@@ -89,10 +98,14 @@ test("wp111_ac6_text_typed_before_the_page_starts_reaches_a_saved_note", async (
 }) => {
   await api.seed(notesState());
   const start = await openUnstarted(page, `/notes/${noteId(1)}`);
-  await startedAfter(page, start, async () => {
-    await field(page, "Reverso").fill("いぬ、早い");
-    await field(page, messages.note.tags).fill("n5 animal");
-  });
+  await startWithDisabledControls(
+    start,
+    field(page, "Reverso"),
+    field(page, messages.note.tags),
+  );
+  await field(page, "Reverso").fill("いぬ、早い");
+  await field(page, messages.note.tags).fill("n5 animal");
+
   await started(field(page, "Reverso"));
   await expect(field(page, "Reverso")).toHaveValue("いぬ、早い");
   await button(page, messages.common.save).click();
@@ -111,10 +124,10 @@ test("wp111_ac6_saving_before_the_page_starts_does_not_reload_it", async ({
 }) => {
   await api.seed(notesState());
   const start = await openUnstarted(page, `/notes/${noteId(1)}`);
-  await startedAfter(page, start, async () => {
-    await field(page, "Reverso").fill("いぬ");
-    await button(page, messages.common.save).click();
-  });
+  await startWithDisabledControls(start, button(page, messages.common.save));
+  await field(page, "Reverso").fill("いぬ");
+  await button(page, messages.common.save).click();
+
   await expect(page.getByText(messages.note.saved)).toBeVisible();
   await expect(page).toHaveURL(`/notes/${noteId(1)}`);
 });
@@ -126,9 +139,9 @@ test("wp111_ac6_a_preset_chosen_before_the_page_starts_is_saved", async ({
   await api.seed(sampleState());
   const start = await openUnstarted(page, `/decks/${uuid(2)}`);
   const preset = page.getByLabel(messages.deck.changePreset);
-  await startedAfter(page, start, async () => {
-    await preset.selectOption(uuid(901));
-  });
+  await startWithDisabledControls(start, preset);
+  await preset.selectOption(uuid(901));
+
   await started(preset);
   await button(page, messages.deck.savePreset).click();
   await expect(page.getByText(messages.deck.presetSaved)).toBeVisible();
@@ -144,9 +157,11 @@ test("wp111_ac2_a_search_typed_before_the_page_starts_is_kept", async ({
   await api.seed(notesState());
   const start = await openUnstarted(page, "/notes");
   const search = page.getByLabel(messages.notes.searchLabel);
-  await startedAfter(page, start, async () => {
+  try {
     await search.fill("tag:n5");
-  });
+  } finally {
+    start();
+  }
   await started(search);
   await expect(search).toHaveValue("tag:n5");
   await button(page, messages.notes.search).click();
@@ -159,10 +174,12 @@ test("wp111_ac6_credentials_typed_before_the_page_starts_are_sent", async ({
 }) => {
   await api.seed(sampleState());
   const start = await openUnstarted(page, "/login");
-  await startedAfter(page, start, async () => {
+  try {
     await field(page, messages.login.username).fill("ana");
     await field(page, messages.login.password).fill("una clave larga");
-  });
+  } finally {
+    start();
+  }
   await started(field(page, messages.login.username));
   const request = page.waitForRequest("**/api/v1/auth/login");
   await button(page, messages.login.submit).click();
@@ -170,4 +187,24 @@ test("wp111_ac6_credentials_typed_before_the_page_starts_are_sent", async ({
     username: "ana",
     password: "una clave larga",
   });
+});
+
+test("wp111_ac9_deck_actions_wait_for_the_frame_to_start", async ({
+  page,
+  api,
+}) => {
+  await api.seed(sampleState());
+  const start = await openUnstarted(page, "/decks");
+  const deck = page.getByRole("group", { name: "Inglés" });
+  const rename = deck.getByRole("button", { name: messages.decks.rename });
+  try {
+    await deck.locator("summary").click();
+    await expect(rename).toBeDisabled();
+  } finally {
+    start();
+  }
+  await rename.click();
+  await expect(
+    page.getByRole("dialog").getByLabel(messages.decks.name),
+  ).toBeEditable();
 });

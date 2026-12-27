@@ -66,10 +66,12 @@ export const test = base.extend<{ api: Api }>({
 });
 
 export async function expectNoSeriousViolations(page: Page) {
-  await page.evaluate(() =>
-    Promise.allSettled(
-      document.getAnimations().map((animation) => animation.finished),
-    ),
+  await page.waitForFunction(
+    () =>
+      !document.querySelector("fieldset:disabled") &&
+      document
+        .getAnimations()
+        .every((animation) => animation.playState === "finished"),
   );
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
