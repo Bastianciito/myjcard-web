@@ -7,7 +7,7 @@ import { messages } from "@/messages/es";
 import { uuid, type FakeState } from "../../support/fake-api";
 import { noteId } from "../../support/fake-notes";
 import { description } from "../../support/described";
-import { refuseNext } from "../../support/held";
+import { holdNext, refuseNext } from "../../support/held";
 import {
   box,
   click,
@@ -200,6 +200,31 @@ describe("WP-111 AC5 an edit that empties cards", () => {
     expect(stored(1).cards).toHaveLength(2);
   });
 
+  it("wp111_ac5_a_card_that_cannot_be_read_again_is_not_confirmed", async () => {
+    await open(2);
+    stored(1).cards[1]!.id = uuid(555);
+    refuseNext("GET", 500, "internal_error", "/notes/");
+    type("Texto", "{{c1::uno}} y dos");
+    save();
+    await shows(messages.problems.server);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(box("Texto").value).toBe("{{c1::uno}} y dos");
+    expect(api.changes()).toHaveLength(1);
+  });
+
+  it("wp111_ac5_a_card_still_unknown_after_reading_again_is_not_confirmed", async () => {
+    await open(2);
+    stored(1).cards[1]!.id = uuid(555);
+    const read = holdNext("GET", "/notes/");
+    type("Texto", "{{c1::uno}} y dos");
+    save();
+    await waitFor(() => expect(api.changes()).toHaveLength(1));
+    stored(1).cards[1]!.id = uuid(556);
+    await read.release();
+    await shows(messages.problems.other);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("wp111_ac5_delete_cards_is_sent_only_after_confirming", async () => {
     await emptySecondCard();
     confirm(messages.note.emptiedConfirm);
@@ -321,6 +346,5 @@ describe("WP-111 AC8 text stays text", () => {
     const view = await openPage(noteId(1));
     expect(box("Anverso").value).toBe(written);
     expect(view.container.querySelector("img, audio, iframe")).toBeNull();
-    expect(uuid(1)).toBeDefined();
   });
 });

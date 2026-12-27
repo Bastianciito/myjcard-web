@@ -29,11 +29,18 @@ export function holdNext(method: string, path = "/") {
   };
 }
 
-export function refuseNext(method: string, status: number, code: string) {
+export function refuseNext(
+  method: string,
+  status: number,
+  code: string,
+  path = "/",
+) {
   const working = globalThis.fetch;
   let isArmed = true;
   vi.stubGlobal("fetch", async (request: Request) => {
-    if (!isArmed || request.method !== method) {
+    const isMatch =
+      request.method === method && new URL(request.url).pathname.includes(path);
+    if (!isArmed || !isMatch) {
       return working(request);
     }
     isArmed = false;

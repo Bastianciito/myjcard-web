@@ -145,12 +145,20 @@ export function NoteScreen({
 
   async function askToDelete(update: Update, failure: Failure) {
     const ids = failure.errors.map(({ loc }) => String(loc[1]));
-    if (ids.some((id) => !cards.some((card) => card.id === id))) {
+    const namesAll = (known: Card[]) =>
+      ids.every((id) => known.some((card) => card.id === id));
+    if (!namesAll(cards)) {
       const fresh = await attempt(() =>
         apiClient().GET("/api/v1/notes/{note_id}", { params: { path } }),
       );
-      if (fresh.ok) {
-        setCards(fresh.data.cards);
+      if (!fresh.ok) {
+        fail(fresh.failure);
+        return;
+      }
+      setCards(fresh.data.cards);
+      if (!namesAll(fresh.data.cards)) {
+        fail(failure, update);
+        return;
       }
     }
     setEmptied({ update, ids });
