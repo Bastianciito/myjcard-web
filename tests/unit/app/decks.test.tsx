@@ -726,3 +726,21 @@ describe("WP-110 AC6 a gone destination is named only while it applies", () => {
     ).toBeDefined();
   });
 });
+
+describe("WP-111 AC9 the ids of deleted decks", () => {
+  it("wp111_ac9_are_forgotten_once_they_leave_the_list", async () => {
+    await open();
+    const [gone] = state.decks.filter(({ name }) => name === "Inglés");
+    fireEvent.click(action("Inglés", messages.common.delete));
+    confirm(messages.common.delete);
+    await closed();
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: "Inglés" })).toBeNull(),
+    );
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    view.rerender(await DecksPage());
+    state.decks.push(gone!);
+    view.rerender(await DecksPage());
+    expect(screen.getByRole("group", { name: "Inglés" })).toBeDefined();
+  });
+});

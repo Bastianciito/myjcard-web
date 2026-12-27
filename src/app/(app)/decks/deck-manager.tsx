@@ -48,6 +48,12 @@ export function DeckManager({
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const openings = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
+  const stillListed = [...removed].filter((id) =>
+    listed.some((deck) => deck.id === id),
+  );
+  if (stillListed.length < removed.size) {
+    setRemoved(new Set(stillListed));
+  }
   const decks = upToDate(listed, saved, removed);
   const remember = useReturnFocus(action !== undefined, heading, listed);
 

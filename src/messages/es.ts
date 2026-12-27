@@ -33,6 +33,7 @@ export const messages = {
   nav: {
     label: "Principal",
     decks: "Mazos",
+    notes: "Notas",
     presets: "Preajustes",
   },
   login: {
@@ -252,11 +253,192 @@ export const messages = {
     atPosition: (position: number) => `Revisa el valor número ${position}.`,
     checkFields: "Revisa los campos marcados.",
   },
+  unsaved: {
+    confirm: "Hay texto sin guardar. Si sales, se perderá. ¿Salir?",
+  },
+  notes: {
+    title: "Notas · myjcard",
+    heading: "Notas",
+    create: "Nueva nota",
+    searchLabel: "Buscar en las notas",
+    search: "Buscar",
+    clear: "Ver todas",
+    empty: "Todavía no tienes notas. Crea la primera para empezar.",
+    noResults: "Ninguna nota coincide con la búsqueda.",
+    noMore: "No hay más notas.",
+    noText: "(sin texto)",
+    tags: "Etiquetas",
+    pages: "Páginas",
+    firstPage: "Primera página",
+    nextPage: "Página siguiente",
+    invalidSearch: (position: number | undefined) =>
+      position === undefined
+        ? "La búsqueda está mal escrita. Revísala con la ayuda de la búsqueda."
+        : `La búsqueda está mal escrita cerca del carácter ${position}. Revísala con la ayuda de la búsqueda.`,
+    slowSearch:
+      "La búsqueda tarda demasiado. Añade condiciones que la acoten, como deck: o tag:.",
+    busySearch:
+      "Ya hay otras dos búsquedas en marcha. Espera un momento y vuelve a buscar.",
+    staleCursor: "Esa página ya no existe. Vuelve a la primera página.",
+    failed: "No se pudieron leer las notas.",
+    searchHelp: {
+      title: "Ayuda de la búsqueda",
+      lead: "Separa las condiciones con espacios: se cumplen todas. Las comillas unen palabras y un «-» delante niega una condición.",
+      rows: [
+        ["perro", "El primer campo contiene ese texto."],
+        ['"buenos días"', "Contiene la frase entera."],
+        ["deck:Japonés::Vocabulario", "Está en ese mazo o en sus submazos."],
+        ['deck:"Mi mazo"', "Un nombre con espacios va entre comillas."],
+        ["tag:n5", "Tiene exactamente esa etiqueta."],
+        ['note:"Básica + inversa"', "Es de ese tipo de nota."],
+        [
+          "is:new · is:due · is:suspended",
+          "Cartas nuevas, pendientes hoy o suspendidas.",
+        ],
+        ["has:image · has:audio", "Con imagen o con audio."],
+        ["prop:lapses>3", "Fallos: admite >, >=, <, <=, = y !=."],
+        ["-tag:n5", "Sin esa etiqueta."],
+      ],
+      limits: "Hasta 500 caracteres y 20 condiciones.",
+    },
+  },
+  note: {
+    newTitle: "Nueva nota · myjcard",
+    newHeading: "Nueva nota",
+    editTitle: "Nota · myjcard",
+    editHeading: "Editar nota",
+    back: "Volver a las notas",
+    deck: "Mazo",
+    type: "Tipo de nota",
+    typeOf: (name: string) => `Tipo de nota: ${name}`,
+    needsDeck: "Para añadir notas, crea antes un mazo.",
+    goToDecks: "Ir a los mazos",
+    needsType: "No hay ningún tipo de nota.",
+    tags: "Etiquetas",
+    tagsHelp:
+      "Separadas por espacios. Se guardan en minúsculas, hasta 50 de 1 a 100 caracteres.",
+    create: "Añadir nota",
+    created: "Nota añadida. Puedes escribir la siguiente.",
+    seeCreated: "Ver la nota añadida",
+    saved: "Cambios guardados.",
+    unchanged: "No hay cambios que guardar.",
+    gone: "Esta nota ya no existe. Tu texto sigue aquí para que puedas copiarlo.",
+    checkFields: "Revisa los campos marcados.",
+    duplicate: "Ya hay una nota de este tipo con el mismo primer campo.",
+    fieldTooLong: "El campo admite como máximo 20 000 caracteres.",
+    fieldInvalid: "El campo tiene caracteres que no se pueden guardar.",
+    tagInvalid: (tag: string) =>
+      `La etiqueta «${tag}» no vale: de 1 a 100 caracteres, sin caracteres de control.`,
+    tooManyTags: "Una nota admite como máximo 50 etiquetas.",
+    changedElsewhere: "La nota cambió en otra sesión.",
+    changedNothingVisible: "Se guardó otro cambio sin diferencias en el texto.",
+    changedValue: (label: string) => `${label} cambió. Ahora dice:`,
+    keptMine: "Tú también lo cambiaste: se guardará tu texto.",
+    removedField: (label: string) =>
+      `El campo «${label}» ya no existe. Este era tu texto:`,
+    emptyValue: "(vacío)",
+    repeat: "Revisa la nota y vuelve a guardar.",
+    emptiedTitle: "Se borrarán cartas",
+    emptiedLead: (count: number) =>
+      count === 1
+        ? "Con este cambio, esta carta se queda sin anverso y se borrará:"
+        : `Con este cambio, estas ${count} cartas se quedan sin anverso y se borrarán:`,
+    emptiedHistory: "Su historial de repasos se perderá. No se puede deshacer.",
+    emptiedConfirm: "Borrar cartas y guardar",
+    delete: "Borrar nota",
+    deleteTitle: "Borrar nota",
+    deleteWarning: (cards: number) =>
+      cards === 1
+        ? "Se borrará la nota y su carta, con su historial de repasos. No se puede deshacer."
+        : `Se borrará la nota y sus ${cards} cartas, con su historial de repasos. No se puede deshacer.`,
+    help: {
+      title: "Ayuda del formato",
+      lead: "Los campos son texto, no HTML: una etiqueta escrita se ve tal cual. Los saltos de línea se conservan.",
+      write: "Se escribe",
+      see: "Se ve",
+      rows: [
+        ["**texto**", "Negrita"],
+        ["*texto*", "Cursiva"],
+        ["- texto", "Lista, con el guion al inicio de la línea"],
+        ["{漢字|かんじ}", "Lectura sobre el kanji"],
+        ["{{c1::texto}}", "Hueco, con número del 1 al 999 (tipo Cloze)"],
+        ["{{c1::texto::pista}}", "Hueco con pista"],
+        ["![descripción](media:<id>)", "Imagen. La descripción siempre se ve"],
+        ["[audio](media:<id>)", "Audio"],
+      ],
+      plainMarks:
+        "Dentro de la pista de un hueco, de una lectura o de la descripción de una imagen, las marcas se ven tal como se escriben.",
+      backslash:
+        "Una barra invertida delante de *, {, }, [, !, -, : o de otra barra muestra ese carácter. También funciona en esos tres sitios y la barra desaparece: C:\\*.txt se ve C:*.txt.",
+      clozeHint: "En un hueco, el último «::» empieza la pista.",
+    },
+    cards: {
+      heading: "Cartas",
+      clozeName: (number: number) => `Hueco ${number}`,
+      unknown: "Carta",
+      deck: "Mazo",
+      state: "Estado",
+      states: {
+        new: "Nueva",
+        learning: "Aprendiendo",
+        review: "Repaso",
+        relearning: "Reaprendiendo",
+      },
+      due: "Vence",
+      interval: "Intervalo",
+      days: (count: number) => (count === 1 ? "1 día" : `${count} días`),
+      reps: "Repasos",
+      lapses: "Fallos",
+      suspended: "Suspendida",
+      buried: "Enterrada",
+      suspend: "Suspender",
+      unsuspend: "Reactivar",
+      bury: "Enterrar hasta mañana",
+      unbury: "Desenterrar",
+      move: "Mover",
+      reset: "Reiniciar",
+      actionOf: (action: string, card: string) => `${action}: ${card}`,
+      moveTitle: (card: string) => `Mover ${card}`,
+      destination: "Mazo de destino",
+      moving: "Moviendo…",
+      resetTitle: (card: string) => `Reiniciar ${card}`,
+      resetWarning:
+        "La carta volverá a ser nueva, al final de su mazo. Perderá su intervalo, su fecha, sus repasos y sus fallos. El historial se conserva, pero no se puede deshacer.",
+      changedElsewhere:
+        "La carta cambió en otra sesión. Revisa cómo está ahora y repite la acción.",
+      gone: "Esa carta ya no existe.",
+      nowSuspended: "Ahora está suspendida.",
+      nowActive: "Ahora no está suspendida.",
+      nowInDeck: (deck: string) => `Ahora está en «${deck}».`,
+      nowState: (state: string) => `Ahora está en estado «${state}».`,
+      nowBuried: "Ahora está enterrada.",
+      nowUnburied: "Ahora no está enterrada.",
+    },
+  },
   problems: {
     offline:
       "No se pudo conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.",
     deck_name_taken: "Ya hay un mazo con ese nombre en ese nivel.",
     preset_name_taken: "Ya hay un preajuste con ese nombre.",
+    note_not_found: "Esa nota ya no existe.",
+    card_not_found: "Esa carta ya no existe.",
+    note_type_not_found: "Ese tipo de nota ya no existe.",
+    note_fields_mismatch:
+      "Los campos del tipo de nota cambiaron. Revisa la nota y vuelve a guardar.",
+    note_without_cards:
+      "Ninguna carta tendría anverso. Rellena los campos que usa el anverso; en Cloze, añade un hueco como {{c1::texto}}.",
+    too_many_cards: "La nota daría más de 100 cartas.",
+    card_too_large: "Una carta de esta nota es demasiado grande.",
+    template_unclosed_tag:
+      "El tipo de nota tiene un error en una plantilla y no puede generar cartas.",
+    template_invalid_tag:
+      "El tipo de nota tiene un error en una plantilla y no puede generar cartas.",
+    template_unbalanced_section:
+      "El tipo de nota tiene un error en una plantilla y no puede generar cartas.",
+    template_front_side_on_front:
+      "El tipo de nota tiene un error en una plantilla y no puede generar cartas.",
+    template_unknown_field:
+      "El tipo de nota tiene un error en una plantilla y no puede generar cartas.",
     deck_not_found: "Ese mazo ya no existe.",
     preset_not_found: "Ese preajuste ya no existe.",
     deck_not_empty:

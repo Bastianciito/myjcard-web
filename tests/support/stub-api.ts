@@ -21,6 +21,7 @@ export function response({ status, body }: FakeAnswer): Response {
 export function stubApi(state: FakeState) {
   const sent: Sent[] = [];
   const control = { isOffline: false };
+  const queries: { path: string; search: URLSearchParams }[] = [];
   forgetCsrfToken();
   setPageUser(uuid(999));
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -36,9 +37,12 @@ export function stubApi(state: FakeState) {
       throw new TypeError("offline");
     }
     sent.push(call);
+    queries.push({ path: url.pathname, search: url.searchParams });
     return response(answer(state, { ...call, search: url.searchParams }));
   });
   const changes = () =>
     sent.filter(({ method }) => method !== "GET" && method !== "HEAD");
-  return { sent, changes, control };
+  const asked = (path: string) =>
+    queries.findLast((query) => query.path === path)?.search;
+  return { sent, changes, control, asked };
 }

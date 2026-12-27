@@ -1,4 +1,13 @@
 import type { components } from "../../src/lib/api/schema";
+import {
+  cards,
+  createNote,
+  noteTypes,
+  notes,
+  types,
+  type Note,
+  type NoteType,
+} from "./fake-notes";
 
 type Schemas = components["schemas"];
 type Deck = Schemas["DeckDetail"];
@@ -23,6 +32,9 @@ export type FakeState = {
   pageSize: number;
   isExpired: boolean;
   user?: { id: string; username: string };
+  noteTypes: NoteType[];
+  notes: Note[];
+  searchRefusal?: "conflict" | "search_too_slow";
 };
 
 const CREATED_AT = "2026-12-01T12:00:00Z";
@@ -94,6 +106,8 @@ export function emptyState(changes: Partial<FakeState> = {}): FakeState {
     withCards: [],
     pageSize: 200,
     isExpired: false,
+    noteTypes: noteTypes(),
+    notes: [],
     ...changes,
   };
 }
@@ -569,7 +583,19 @@ export function answer(state: FakeState, request: FakeRequest): FakeAnswer {
       : { status: 204 };
   }
   if (resource === "decks") {
+    if (rest[1] === "notes") {
+      return createNote(state, rest[0] ?? "", request.body);
+    }
     return decks(state, request, rest);
+  }
+  if (resource === "notes") {
+    return notes(state, request, rest);
+  }
+  if (resource === "cards") {
+    return cards(state, request, rest);
+  }
+  if (resource === "note-types") {
+    return types(state, request, rest);
   }
   if (resource === "presets") {
     return presets(state, request, rest);

@@ -4,6 +4,7 @@ import type { components } from "@/lib/api/schema";
 
 export type Deck = components["schemas"]["DeckDetail"];
 export type Preset = components["schemas"]["PresetDetail"];
+export type NoteType = components["schemas"]["NoteTypeSummary"];
 
 type Page<Item> = { items: Item[]; next_cursor: string | null };
 type Query = { limit: number; cursor?: string };
@@ -38,6 +39,12 @@ export function allDecks(): Promise<Outcome<Deck[]>> {
 export function allPresets(): Promise<Outcome<Preset[]>> {
   return allPages((query) =>
     attempt(() => apiClient().GET("/api/v1/presets", { params: { query } })),
+  );
+}
+
+export function allNoteTypes(): Promise<Outcome<NoteType[]>> {
+  return allPages((query) =>
+    attempt(() => apiClient().GET("/api/v1/note-types", { params: { query } })),
   );
 }
 

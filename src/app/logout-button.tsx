@@ -6,20 +6,23 @@ import { Button } from "@/components/ui/button";
 import { logOut, type LogoutOutcome } from "@/lib/auth";
 import { replacePage } from "@/lib/navigation";
 import { LOGIN_PATH } from "@/lib/paths";
+import { confirmLeave, releaseUnsaved } from "@/lib/unsaved";
 import { messages } from "@/messages/es";
 
 export function LogoutButton() {
   const [state, setState] = useState<LogoutOutcome | "sending">();
 
   async function leave() {
-    if (state === "sending") {
+    if (state === "sending" || !confirmLeave()) {
       return;
     }
+    const guardAgain = releaseUnsaved();
     setState("sending");
     const outcome = await logOut();
     if (outcome === "done") {
       replacePage(LOGIN_PATH);
     } else {
+      guardAgain();
       setState(outcome);
     }
   }
