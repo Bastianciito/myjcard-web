@@ -169,7 +169,25 @@ function summary(item: Note): Schemas["NoteSummary"] {
   return { ...rest, sort_field: Object.values(fields)[0] ?? "" };
 }
 
+function limitFault(query: string): number | undefined {
+  if ([...query].length > 500) {
+    return 500;
+  }
+  const seen = new Set<string>();
+  for (const { 0: word, index } of query.matchAll(/\S+/g)) {
+    seen.add(word);
+    if (seen.size > 20) {
+      return [...query.slice(0, index)].length;
+    }
+  }
+  return undefined;
+}
+
 function searchFault(query: string): FakeAnswer | undefined {
+  const past = limitFault(query);
+  if (past !== undefined) {
+    return issue("invalid_search", `error at character ${past}`, "query", "q");
+  }
   const quote = query.indexOf('"');
   if (quote >= 0 && query.split('"').length % 2 === 0) {
     return issue("invalid_search", `error at character ${quote}`, "query", "q");

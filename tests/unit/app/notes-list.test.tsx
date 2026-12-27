@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import NotesPage, { metadata } from "@/app/(app)/notes/page";
 import { messages } from "@/messages/es";
 
-import { emptyState, uuid, type FakeState } from "../../support/fake-api";
+import { emptyState, type FakeState } from "../../support/fake-api";
 import { noteId } from "../../support/fake-notes";
 import { notesState } from "../../support/note-pages";
 import { stubApi } from "../../support/stub-api";
@@ -102,6 +102,19 @@ describe("WP-111 AC2 the list of notes", () => {
   });
 
   it.each([
+    ["long", "a".repeat(501), messages.notes.longSearch],
+    [
+      "crowded",
+      Array.from({ length: 21 }, (_, index) => `c${index}`).join(" "),
+      messages.notes.crowdedSearch,
+    ],
+  ])("wp111_ac2_a_search_past_its_limit_says_so %s", async (_, q, text) => {
+    await open({ q });
+    expect(screen.getByRole("alert").textContent).toBe(text);
+    expect(search().getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it.each([
     ["search_too_slow", messages.notes.slowSearch],
     ["conflict", messages.notes.busySearch],
   ] as const)(
@@ -151,6 +164,5 @@ describe("WP-111 AC2 the list of notes", () => {
     ]) {
       expect(help).toContain(syntax);
     }
-    expect(uuid(1)).toBeDefined();
   });
 });

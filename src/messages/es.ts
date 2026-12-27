@@ -275,6 +275,10 @@ export const messages = {
       position === undefined
         ? "La búsqueda está mal escrita. Revísala con la ayuda de la búsqueda."
         : `La búsqueda está mal escrita cerca del carácter ${position}. Revísala con la ayuda de la búsqueda.`,
+    longSearch:
+      "La búsqueda es demasiado larga: admite 500 caracteres como mucho.",
+    crowdedSearch:
+      "La búsqueda tiene demasiadas condiciones: admite 20 como mucho.",
     slowSearch:
       "La búsqueda tarda demasiado. Añade condiciones que la acoten, como deck: o tag:.",
     busySearch:
@@ -400,7 +404,6 @@ export const messages = {
       actionOf: (action: string, card: string) => `${action}: ${card}`,
       moveTitle: (card: string) => `Mover ${card}`,
       destination: "Mazo de destino",
-      moving: "Moviendo…",
       resetTitle: (card: string) => `Reiniciar ${card}`,
       resetWarning:
         "La carta volverá a ser nueva, al final de su mazo. Perderá su intervalo, su fecha, sus repasos y sus fallos. El historial se conserva, pero no se puede deshacer.",

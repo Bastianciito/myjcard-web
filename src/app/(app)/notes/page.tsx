@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { apiClient } from "@/lib/api/client";
 import { allNoteTypes } from "@/lib/api/lists";
 import { attempt, type Failure } from "@/lib/api/outcome";
+import { searchExcess } from "@/lib/notes/search";
 import {
   NEW_NOTE_PATH,
   notePagePath,
@@ -30,16 +31,28 @@ function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
-function searchPosition({ errors }: Failure): number | undefined {
+function searchFault({ errors }: Failure): number | undefined {
   const found = /(\d+)$/.exec(errors[0]?.msg ?? "")?.[1];
-  return found === undefined ? undefined : Number(found) + 1;
+  return found === undefined ? undefined : Number(found);
+}
+
+function invalidText(failure: Failure, q: string): string {
+  const at = searchFault(failure);
+  const excess = searchExcess(q, at);
+  if (excess === "length") {
+    return texts.longSearch;
+  }
+  if (excess === "conditions") {
+    return texts.crowdedSearch;
+  }
+  return texts.invalidSearch(at === undefined ? undefined : at + 1);
 }
 
 function Refused({ failure, q }: { failure: Failure; q: string }) {
   const isWritten = failure.code === "invalid_search";
   const isStale = failure.code === "invalid_cursor";
   const text = isWritten
-    ? texts.invalidSearch(searchPosition(failure))
+    ? invalidText(failure, q)
     : isStale
       ? texts.staleCursor
       : failure.code === "search_too_slow"
@@ -53,7 +66,11 @@ function Refused({ failure, q }: { failure: Failure; q: string }) {
         {text}
       </p>
       {isStale && (
-        <Link href={searchPath(q)} className="underline underline-offset-4">
+        <Link
+          href={searchPath(q)}
+          prefetch={false}
+          className="underline underline-offset-4"
+        >
           {texts.firstPage}
         </Link>
       )}
