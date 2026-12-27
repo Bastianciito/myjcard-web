@@ -7,6 +7,7 @@ import { useRef, useState, type SubmitEvent } from "react";
 import { FormatHelp } from "@/components/format-help";
 import { NoteFields } from "@/components/note-fields";
 import { Button } from "@/components/ui/button";
+import { UntilStarted } from "@/components/until-started";
 import { useErrorFocus } from "@/components/use-error-focus";
 import { useUnsavedGuard } from "@/components/use-unsaved-guard";
 import { apiClient } from "@/lib/api/client";
@@ -235,47 +236,49 @@ export function NoteScreen({
         </p>
       </div>
       <form noValidate onSubmit={save} className="flex w-full flex-col gap-5">
-        <div
-          role="status"
-          className="flex flex-col gap-2 text-sm font-medium empty:-mb-5"
-        >
-          {conflict && <ConflictNotice {...conflict} />}
-          {removed.map(({ field, text }) => (
-            <div key={field} className="flex flex-col gap-1">
-              <p>{texts.removedField(field)}</p>
-              <p className="border-l pl-3 font-normal break-words whitespace-pre-wrap">
-                {text}
-              </p>
-            </div>
-          ))}
-        </div>
-        <NoteFields
-          names={names}
-          values={draft.fields}
-          tags={draft.tags}
-          errors={errors}
-          onField={(name, value) =>
-            show({
-              ...latest.current,
-              fields: new Map(latest.current.fields).set(name, value),
-            })
-          }
-          onTags={(tags) => show({ ...latest.current, tags })}
-        />
-        <p role="status" className="text-sm font-medium empty:-mb-5">
-          {notice}
-        </p>
-        <p role="alert" className="text-sm text-destructive empty:-mt-5">
-          {errors.general}
-        </p>
-        <Button
-          type="submit"
-          size="lg"
-          className="self-start"
-          aria-disabled={isSending}
-        >
-          {isSending ? messages.common.saving : messages.common.save}
-        </Button>
+        <UntilStarted>
+          <div
+            role="status"
+            className="flex flex-col gap-2 text-sm font-medium empty:-mb-5"
+          >
+            {conflict && <ConflictNotice {...conflict} />}
+            {removed.map(({ field, text }) => (
+              <div key={field} className="flex flex-col gap-1">
+                <p>{texts.removedField(field)}</p>
+                <p className="border-l pl-3 font-normal break-words whitespace-pre-wrap">
+                  {text}
+                </p>
+              </div>
+            ))}
+          </div>
+          <NoteFields
+            names={names}
+            values={draft.fields}
+            tags={draft.tags}
+            errors={errors}
+            onField={(name, value) =>
+              show({
+                ...latest.current,
+                fields: new Map(latest.current.fields).set(name, value),
+              })
+            }
+            onTags={(tags) => show({ ...latest.current, tags })}
+          />
+          <p role="status" className="text-sm font-medium empty:-mb-5">
+            {notice}
+          </p>
+          <p role="alert" className="text-sm text-destructive empty:-mt-5">
+            {errors.general}
+          </p>
+          <Button
+            type="submit"
+            size="lg"
+            className="self-start"
+            aria-disabled={isSending}
+          >
+            {isSending ? messages.common.saving : messages.common.save}
+          </Button>
+        </UntilStarted>
       </form>
       <FormatHelp />
       <NoteCards

@@ -8,6 +8,7 @@ import { FormatHelp } from "@/components/format-help";
 import { fieldId, NoteFields } from "@/components/note-fields";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { UntilStarted } from "@/components/until-started";
 import { useErrorFocus } from "@/components/use-error-focus";
 import { useUnsavedGuard } from "@/components/use-unsaved-guard";
 import { apiClient } from "@/lib/api/client";
@@ -134,78 +135,80 @@ export function NewNoteForm({
             onSubmit={submit}
             className="flex w-full flex-col gap-5"
           >
-            <div className="flex flex-col gap-2">
-              <label htmlFor="note-deck" className="text-sm font-medium">
-                {texts.deck}
-              </label>
-              <Select
-                id="note-deck"
-                value={deck?.id ?? ""}
-                onChange={(event) => setChosenDeck(event.target.value)}
+            <UntilStarted>
+              <div className="flex flex-col gap-2">
+                <label htmlFor="note-deck" className="text-sm font-medium">
+                  {texts.deck}
+                </label>
+                <Select
+                  id="note-deck"
+                  value={deck?.id ?? ""}
+                  onChange={(event) => setChosenDeck(event.target.value)}
+                >
+                  {options.map(({ id, label }) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="flex flex-col gap-2">
+                <label htmlFor="note-type" className="text-sm font-medium">
+                  {texts.type}
+                </label>
+                <Select
+                  id="note-type"
+                  value={type.id}
+                  onChange={(event) => {
+                    setChosenType(event.target.value);
+                    setErrors(NO_ERRORS);
+                  }}
+                >
+                  {types.map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <NoteFields
+                names={names}
+                values={values}
+                tags={tags}
+                errors={errors}
+                onField={(name, value) =>
+                  setValues((current) => new Map(current).set(name, value))
+                }
+                onTags={setTags}
+              />
+              <div
+                role="status"
+                className="flex flex-wrap gap-x-3 text-sm font-medium empty:-mb-5"
               >
-                {options.map(({ id, label }) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="flex flex-col gap-2">
-              <label htmlFor="note-type" className="text-sm font-medium">
-                {texts.type}
-              </label>
-              <Select
-                id="note-type"
-                value={type.id}
-                onChange={(event) => {
-                  setChosenType(event.target.value);
-                  setErrors(NO_ERRORS);
-                }}
+                {created !== undefined && (
+                  <>
+                    <p>{texts.created}</p>
+                    <Link
+                      href={notePagePath(created)}
+                      className="underline underline-offset-4"
+                    >
+                      {texts.seeCreated}
+                    </Link>
+                  </>
+                )}
+              </div>
+              <p role="alert" className="text-sm text-destructive empty:-mt-5">
+                {errors.general}
+              </p>
+              <Button
+                type="submit"
+                size="lg"
+                className="self-start"
+                aria-disabled={isSending}
               >
-                {types.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <NoteFields
-              names={names}
-              values={values}
-              tags={tags}
-              errors={errors}
-              onField={(name, value) =>
-                setValues((current) => new Map(current).set(name, value))
-              }
-              onTags={setTags}
-            />
-            <div
-              role="status"
-              className="flex flex-wrap gap-x-3 text-sm font-medium empty:-mb-5"
-            >
-              {created !== undefined && (
-                <>
-                  <p>{texts.created}</p>
-                  <Link
-                    href={notePagePath(created)}
-                    className="underline underline-offset-4"
-                  >
-                    {texts.seeCreated}
-                  </Link>
-                </>
-              )}
-            </div>
-            <p role="alert" className="text-sm text-destructive empty:-mt-5">
-              {errors.general}
-            </p>
-            <Button
-              type="submit"
-              size="lg"
-              className="self-start"
-              aria-disabled={isSending}
-            >
-              {isSending ? messages.common.saving : texts.create}
-            </Button>
+                {isSending ? messages.common.saving : texts.create}
+              </Button>
+            </UntilStarted>
           </form>
           <FormatHelp />
         </>

@@ -6,6 +6,7 @@ import { useState, type SubmitEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { UntilStarted } from "@/components/until-started";
 import { useDeckChange } from "@/components/use-deck-change";
 import { allPresets, type Deck, type Preset } from "@/lib/api/lists";
 import { failureText } from "@/lib/failures";
@@ -71,49 +72,51 @@ export function DeckPreset({
         </Link>
       )}
       <form onSubmit={save} className="flex w-full max-w-sm flex-col gap-2">
-        <label htmlFor="deck-preset" className="text-sm font-medium">
-          {messages.deck.changePreset}
-        </label>
-        <Select
-          id="deck-preset"
-          value={value}
-          onChange={(event) => {
-            setIsSaved(false);
-            setChosen(event.target.value);
-          }}
-        >
-          {presets.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </Select>
-        <div
-          role="status"
-          className="flex flex-col gap-1 text-sm font-medium empty:-mt-2"
-        >
-          {isSaved && <p>{messages.deck.presetSaved}</p>}
-          {changes && (
-            <>
-              <p>{messages.decks.changedElsewhere}</p>
-              {changes.map((line) => (
-                <p key={line}>{line}</p>
-              ))}
-              <p>{messages.decks.repeat}</p>
-            </>
-          )}
-        </div>
-        <p role="alert" className="text-sm text-destructive empty:-mt-2">
-          {failure && failureText(failure)}
-        </p>
-        <Button
-          type="submit"
-          variant="outline"
-          className="self-start"
-          aria-disabled={isSending}
-        >
-          {isSending ? messages.common.saving : messages.deck.savePreset}
-        </Button>
+        <UntilStarted>
+          <label htmlFor="deck-preset" className="text-sm font-medium">
+            {messages.deck.changePreset}
+          </label>
+          <Select
+            id="deck-preset"
+            value={value}
+            onChange={(event) => {
+              setIsSaved(false);
+              setChosen(event.target.value);
+            }}
+          >
+            {presets.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </Select>
+          <div
+            role="status"
+            className="flex flex-col gap-1 text-sm font-medium empty:-mt-2"
+          >
+            {isSaved && <p>{messages.deck.presetSaved}</p>}
+            {changes && (
+              <>
+                <p>{messages.decks.changedElsewhere}</p>
+                {changes.map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+                <p>{messages.decks.repeat}</p>
+              </>
+            )}
+          </div>
+          <p role="alert" className="text-sm text-destructive empty:-mt-2">
+            {failure && failureText(failure)}
+          </p>
+          <Button
+            type="submit"
+            variant="outline"
+            className="self-start"
+            aria-disabled={isSending}
+          >
+            {isSending ? messages.common.saving : messages.deck.savePreset}
+          </Button>
+        </UntilStarted>
       </form>
     </section>
   );
