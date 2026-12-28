@@ -85,11 +85,13 @@ test("wp111_ac2_an_old_page_fetches_nothing_on_its_own", async ({
     }
   });
   await page.goto("/notes?q=perro&cursor=old");
+  const first = page.getByRole("link", { name: messages.notes.firstPage });
+  await expect(first).toBeVisible();
   await expect(
-    page.getByRole("link", { name: messages.notes.firstPage }),
-  ).toBeVisible();
+    page.getByRole("button", { name: messages.session.signOut }),
+  ).toBeEnabled();
+  await first.hover();
   await page.waitForLoadState("networkidle");
-  await page.waitForTimeout(1000);
   expect(searches).toHaveLength(1);
 });
 

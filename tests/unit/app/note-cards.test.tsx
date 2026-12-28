@@ -205,6 +205,19 @@ describe("WP-111 AC4 the study day on the screen", () => {
 });
 
 describe("WP-111 AC4 changes that cross each other", () => {
+  it("wp111_ac4_a_late_success_keeps_the_other_card_error", async () => {
+    await open();
+    const answer = holdAnswer("PATCH", "/cards/");
+    press(texts.suspend);
+    await waitFor(() => expect(api.changes()).toHaveLength(1));
+    api.control.isOffline = true;
+    press(texts.suspend, "Inversa");
+    await says(messages.problems.offline, "Inversa");
+    await answer.release();
+    await says(texts.suspended);
+    expect(row("Inversa").textContent).toContain(messages.problems.offline);
+  });
+
   it("wp111_ac4_a_save_that_answers_late_keeps_the_newer_card", async () => {
     await open();
     const save = holdAnswer("PATCH", "/notes/");

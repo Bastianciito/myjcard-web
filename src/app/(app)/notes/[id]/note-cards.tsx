@@ -209,6 +209,10 @@ export function NoteCards({
     setMessage({ cardId: card.id, problem: failureText(failure) });
   }
 
+  function clearMessage(cardId: string) {
+    setMessage((current) => (current?.cardId === cardId ? undefined : current));
+  }
+
   async function change(card: Card, body: CardUpdate) {
     setAsked(undefined);
     if (sending.current.has(card.id)) {
@@ -216,7 +220,7 @@ export function NoteCards({
       return;
     }
     sending.current.add(card.id);
-    setMessage(undefined);
+    clearMessage(card.id);
     setIsGone(false);
     const outcome = await attempt(() =>
       apiClient().PATCH("/api/v1/cards/{card_id}", {
@@ -234,7 +238,7 @@ export function NoteCards({
       setAsked((open) =>
         open?.card.id === card.id ? { ...open, card: outcome.data } : open,
       );
-      setMessage(undefined);
+      clearMessage(card.id);
     } else {
       await explain(card, outcome.failure);
     }
