@@ -38,7 +38,7 @@ type Note = components["schemas"]["NoteDetail"];
 type NoteType = components["schemas"]["NoteTypeDetail"];
 type Update = components["schemas"]["NoteUpdate"];
 
-type Emptied = { update: Update; ids: string[] };
+type Emptied = { update: Update; sent: Draft; ids: string[] };
 type Conflict = { changes: Change[] };
 
 const { note: texts } = messages;
@@ -151,7 +151,7 @@ export function NoteScreen({
     return { cards: fresh.data.cards, changes: merged.changes };
   }
 
-  async function askToDelete(update: Update, failure: Failure) {
+  async function askToDelete(update: Update, sent: Draft, failure: Failure) {
     const ids = failure.errors.map(({ loc }) => String(loc[1]));
     const namesAll = (known: Card[]) =>
       ids.every((id) => known.some((card) => card.id === id));
@@ -169,11 +169,10 @@ export function NoteScreen({
         return;
       }
     }
-    setEmptied({ update, ids });
+    setEmptied({ update, sent, ids });
   }
 
-  async function send(update: Update) {
-    const sent = latest.current;
+  async function send(update: Update, sent: Draft) {
     setIsSending(true);
     setErrors(NO_ERRORS);
     setNotice(undefined);
@@ -208,7 +207,7 @@ export function NoteScreen({
       outcome.failure.code === "edit_empties_card" &&
       !update.delete_cards
     ) {
-      await askToDelete(update, outcome.failure);
+      await askToDelete(update, sent, outcome.failure);
     } else {
       if (outcome.failure.code === "note_fields_mismatch") {
         await readAgain();
@@ -229,7 +228,7 @@ export function NoteScreen({
       setNotice(texts.unchanged);
       return;
     }
-    void send(update);
+    void send(update, latest.current);
   }
 
   function leave() {
@@ -330,7 +329,7 @@ export function NoteScreen({
           onClose={() => setEmptied(undefined)}
           onConfirm={() => {
             setEmptied(undefined);
-            void send({ ...emptied.update, delete_cards: true });
+            void send({ ...emptied.update, delete_cards: true }, emptied.sent);
           }}
         />
       )}

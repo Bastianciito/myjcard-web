@@ -186,6 +186,38 @@ describe("WP-111 AC5 an edit that empties cards", () => {
     await screen.findByRole("dialog");
   }
 
+  it.each([messages.note.tags, "Extra"])(
+    "wp111_ac6_confirming_emptied_cards_keeps_later_input_in_%s",
+    async (label) => {
+      await open(2);
+      const answer = holdAnswer("PATCH", "/notes/");
+      type("Texto", "{{c1::uno}} y dos");
+      save();
+      await waitFor(() => expect(api.changes()).toHaveLength(1));
+      type(label, "extra");
+      await answer.release();
+      await screen.findByRole("dialog");
+      confirm(messages.note.emptiedConfirm);
+      await shows(messages.note.saved);
+      expect(api.changes()[1]?.body).toEqual({
+        fields: { Texto: "{{c1::uno}} y dos" },
+        delete_cards: true,
+      });
+      expect(box(label).value).toBe("extra");
+      expect(router.refresh).not.toHaveBeenCalled();
+      const unload = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(unload);
+      expect(unload.defaultPrevented).toBe(true);
+      save();
+      await waitFor(() => expect(api.changes()).toHaveLength(3));
+      expect(api.changes()[2]?.body).toEqual(
+        label === "Extra"
+          ? { fields: { Extra: "extra" } }
+          : { tags: ["extra"] },
+      );
+    },
+  );
+
   it("wp111_ac5_names_the_cards_and_says_their_history_is_lost", async () => {
     await emptySecondCard();
     expect(
