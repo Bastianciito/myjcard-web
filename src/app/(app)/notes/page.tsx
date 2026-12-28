@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Form from "next/form";
+import { headers } from "next/headers";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -79,14 +80,7 @@ function Refused({ failure, q }: { failure: Failure; q: string }) {
   );
 }
 
-export default async function NotesPage({
-  searchParams,
-}: {
-  searchParams: Promise<Params>;
-}) {
-  const params = await searchParams;
-  const q = first(params.q) ?? "";
-  const cursor = first(params.cursor);
+async function search(q: string, cursor: string | undefined) {
   const [found, types] = await Promise.all([
     attempt(() =>
       apiClient().GET("/api/v1/notes", {
@@ -104,7 +98,24 @@ export default async function NotesPage({
   const typeNames = new Map(
     (types.ok ? types.data : []).map(({ id, name }) => [id, name]),
   );
-  const isWrong = !found.ok && found.failure.code === "invalid_search";
+  return { found, typeNames };
+}
+
+export default async function NotesPage({
+  searchParams,
+}: {
+  searchParams: Promise<Params>;
+}) {
+  const params = await searchParams;
+  const q = first(params.q) ?? "";
+  const cursor = first(params.cursor);
+  const site = (await headers()).get("sec-fetch-site");
+  const pending = site === "cross-site" || site === "same-site";
+  const SearchForm = pending ? "form" : Form;
+  const result = pending ? undefined : await search(q, cursor);
+  const found = result?.found;
+  const isWrong =
+    found !== undefined && !found.ok && found.failure.code === "invalid_search";
   return (
     <main className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -115,7 +126,7 @@ export default async function NotesPage({
           <Link href={NEW_NOTE_PATH}>{texts.create}</Link>
         </Button>
       </div>
-      <Form
+      <SearchForm
         key={q}
         action={NOTES_PATH}
         role="search"
@@ -147,9 +158,11 @@ export default async function NotesPage({
             {texts.clear}
           </Link>
         )}
-      </Form>
+      </SearchForm>
       <SearchHelp />
-      {!found.ok ? (
+      {!found ? (
+        <p>{texts.pendingSearch}</p>
+      ) : !found.ok ? (
         <Refused failure={found.failure} q={q} />
       ) : found.data.items.length === 0 ? (
         <p className="text-muted-foreground">
@@ -175,7 +188,7 @@ export default async function NotesPage({
                 {note.sort_field || texts.noText}
               </Link>
               <p className="text-sm break-words text-muted-foreground">
-                {typeNames.get(note.note_type_id)}
+                {result.typeNames.get(note.note_type_id)}
               </p>
               {note.tags.length > 0 && (
                 <p className="text-sm break-all text-muted-foreground">
@@ -186,7 +199,7 @@ export default async function NotesPage({
           ))}
         </ul>
       )}
-      {found.ok &&
+      {found?.ok &&
         (cursor !== undefined || found.data.next_cursor !== null) && (
           <nav aria-label={texts.pages} className="flex flex-wrap gap-4">
             {cursor !== undefined && (

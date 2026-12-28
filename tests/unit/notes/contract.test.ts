@@ -19,3 +19,13 @@ describe("WP-111 AC1 the contract of the merge of WP-107", () => {
     ).toContain("delete_cards");
   });
 });
+
+it("wp114_uses_the_wp108_note_contract", () => {
+  const { CardDetail, NoteUpdate } = contract.components.schemas;
+  expect(CardDetail.required).toContain("buried");
+  expect(CardDetail.properties.buried.type).toBe("boolean");
+  expect(NoteUpdate.properties.delete_cards).toMatchObject({
+    type: "array",
+    items: { type: "string", format: "uuid" },
+  });
+});

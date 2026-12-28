@@ -9,6 +9,9 @@ import { noteId } from "../../support/fake-notes";
 import { notesState } from "../../support/note-pages";
 import { stubApi } from "../../support/stub-api";
 
+const incoming = new Headers();
+vi.mock("next/headers", () => ({ headers: async () => incoming }));
+
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/navigation", () => ({ replacePage: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -35,6 +38,7 @@ const items = () =>
 const link = (name: string) => screen.queryByRole("link", { name });
 
 afterEach(() => {
+  incoming.delete("sec-fetch-site");
   vi.unstubAllGlobals();
 });
 
@@ -164,5 +168,24 @@ describe("WP-111 AC2 the list of notes", () => {
     ]) {
       expect(help).toContain(syntax);
     }
+  });
+});
+
+describe("WP-114 search navigation", () => {
+  it.each(["same-site", "cross-site"])(
+    "wp114_%s_waits_for_submission",
+    async (site) => {
+      incoming.set("Sec-Fetch-Site", site);
+      await open({ q: ["tag:n5", "other"], cursor: "old" });
+      expect(search().value).toBe("tag:n5");
+      expect(api.sent).toEqual([]);
+      expect(screen.getByText(messages.notes.pendingSearch)).toBeDefined();
+    },
+  );
+  it.each(["same-origin", "none"])("wp114_%s_runs_the_search", async (site) => {
+    incoming.set("Sec-Fetch-Site", site);
+    await open({ q: "tag:n5" });
+    expect(items()).toHaveLength(1);
+    expect(api.asked("/api/v1/notes")?.get("q")).toBe("tag:n5");
   });
 });

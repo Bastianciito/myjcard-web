@@ -84,6 +84,7 @@ export function card(
     lapses: 0,
     last_review: null,
     suspended: false,
+    buried: false,
     buried_until: null,
     version: 1,
     ...changes,
@@ -356,7 +357,8 @@ function changeNote(
   if (wanted.length === 0) {
     return problem(422, "note_without_cards");
   }
-  if (emptied.length > 0 && sent.delete_cards !== true) {
+  const confirmed = Array.isArray(sent.delete_cards) ? sent.delete_cards : [];
+  if (emptied.some(({ id }) => !confirmed.includes(id))) {
     return problem(
       422,
       "edit_empties_card",
@@ -444,6 +446,7 @@ export function cards(
       reps: 0,
       lapses: 0,
       last_review: null,
+      buried: false,
       buried_until: null,
     });
   }
@@ -451,6 +454,7 @@ export function cards(
     found.suspended = sent.suspended;
   }
   if (sent.buried !== undefined) {
+    found.buried = sent.buried;
     found.buried_until = sent.buried ? "2999-01-01" : null;
   }
   found.version += 1;

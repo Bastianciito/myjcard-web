@@ -4,8 +4,7 @@ import { notFound } from "next/navigation";
 import { apiClient } from "@/lib/api/client";
 import { allDecks, required } from "@/lib/api/lists";
 import { attempt, type Outcome } from "@/lib/api/outcome";
-import { studyClock } from "@/lib/auth";
-import { logicalDay } from "@/lib/notes/cards";
+import { userTimezone } from "@/lib/auth";
 import { messages } from "@/messages/es";
 
 import { NoteScreen } from "./note-screen";
@@ -33,14 +32,14 @@ export default async function NotePage({
     ),
     "the note",
   );
-  const [type, decks, clock] = await Promise.all([
+  const [type, decks, timezone] = await Promise.all([
     attempt(() =>
       apiClient().GET("/api/v1/note-types/{note_type_id}", {
         params: { path: { note_type_id: note.note_type_id } },
       }),
     ),
     allDecks(),
-    studyClock(),
+    userTimezone(),
   ]);
   return (
     <NoteScreen
@@ -48,9 +47,7 @@ export default async function NotePage({
       note={note}
       noteType={found(type, "the note type")}
       decks={required(decks, "the decks")}
-      today={logicalDay(new Date(), clock.timezone, clock.dayStartHour)}
-      timezone={clock.timezone}
-      dayStartHour={clock.dayStartHour}
+      timezone={timezone}
     />
   );
 }

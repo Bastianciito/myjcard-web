@@ -261,6 +261,7 @@ export const messages = {
     title: "Notas · myjcard",
     heading: "Notas",
     create: "Nueva nota",
+    pendingSearch: "Pulsa «Buscar» para ver los resultados.",
     searchLabel: "Buscar en las notas",
     search: "Buscar",
     clear: "Ver todas",
