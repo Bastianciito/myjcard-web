@@ -2,7 +2,7 @@
 
 Web client of myjcard, a personal spaced-repetition web app. Next.js (App Router), React and TypeScript, styled with Tailwind CSS and shadcn/ui.
 
-Status: it has the login, the deck tree (`/decks`), the deck detail (`/decks/[id]`) and the study presets (`/settings/presets`); the other screens, study included, arrive in later work. `/` redirects to `/decks`.
+Status: it has the login, the deck tree (`/decks`), the deck detail (`/decks/[id]`), the notes (`/notes`, `/notes/new`, `/notes/[id]`, text only) and the study presets (`/settings/presets`); the other screens, study included, arrive in later work. `/` redirects to `/decks`.
 
 ## Requirements
 
@@ -61,6 +61,10 @@ The server sends `traceparent` only to the origin in `MYJCARD_API_INTERNAL_URL`.
 - The preset of a deck is changed on its page (`/decks/[id]`).
 - Server Components read the deck screens and the browser sends every change, then asks the router to render them again. The presets screen reads and writes in the browser.
 - A change carries `If-Match` with the `version` that was read. After a 412 the screen reads the resource again, says what changed and waits for the user to repeat the change. Only the fields that the user changed are sent.
+- The search of `/notes` lives in the URL (`?q=`, `?cursor=`), so the server can render it. No log keeps it: Caddy drops the query of each request, spans are cut at their first `?` and the web logs route templates.
+- Fields and tags are edited as plain text and no HTML of the API is put in a page. A `media:` reference stays as written until the card renderer exists.
+- An edit that would leave cards without front names them first, and only the confirmation sends `delete_cards`.
+- While a note has unsaved text, a reload, a link, the Back button and the logout ask first. `src/instrumentation-client.ts` listens to Back before the router does. A forced way to `/login` asks nothing.
 - The errors of the API are translated by their `code` and field (`src/messages/es.ts`); the English texts of the API are never shown.
 - Colours follow the light or dark setting of the system.
 

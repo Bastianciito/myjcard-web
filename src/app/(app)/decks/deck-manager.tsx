@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { UntilStarted } from "@/components/until-started";
 import { useReturnFocus } from "@/components/use-return-focus";
 import type { Deck } from "@/lib/api/lists";
 import type { components } from "@/lib/api/schema";
@@ -48,6 +49,12 @@ export function DeckManager({
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const openings = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
+  const stillListed = [...removed].filter((id) =>
+    listed.some((deck) => deck.id === id),
+  );
+  if (stillListed.length < removed.size) {
+    setRemoved(new Set(stillListed));
+  }
   const decks = upToDate(listed, saved, removed);
   const remember = useReturnFocus(action !== undefined, heading, listed);
 
@@ -83,29 +90,31 @@ export function DeckManager({
 
   return (
     <main className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1
-          ref={heading}
-          tabIndex={-1}
-          className="text-3xl font-semibold tracking-tight"
-        >
-          {messages.decks.heading}
-        </h1>
-        <Button
-          onClick={(event) => open({ kind: "create" }, event.currentTarget)}
-        >
-          {messages.decks.create}
-        </Button>
-      </div>
-      {decks.length === 0 ? (
-        <p className="text-muted-foreground">{messages.decks.empty}</p>
-      ) : (
-        <DeckBranch
-          nodes={deckTree(decks)}
-          counts={new Map(stats.map((item) => [item.deck_id, item]))}
-          onAction={open}
-        />
-      )}
+      <UntilStarted>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1
+            ref={heading}
+            tabIndex={-1}
+            className="text-3xl font-semibold tracking-tight"
+          >
+            {messages.decks.heading}
+          </h1>
+          <Button
+            onClick={(event) => open({ kind: "create" }, event.currentTarget)}
+          >
+            {messages.decks.create}
+          </Button>
+        </div>
+        {decks.length === 0 ? (
+          <p className="text-muted-foreground">{messages.decks.empty}</p>
+        ) : (
+          <DeckBranch
+            nodes={deckTree(decks)}
+            counts={new Map(stats.map((item) => [item.deck_id, item]))}
+            onAction={open}
+          />
+        )}
+      </UntilStarted>
       {action?.kind === "create" && (
         <NewDeck
           key={action.opening}

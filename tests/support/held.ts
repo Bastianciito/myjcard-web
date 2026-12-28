@@ -1,6 +1,14 @@
 import { expect, vi } from "vitest";
 
 export function holdNext(method: string, path = "/") {
+  return hold(method, path, "request");
+}
+
+export function holdAnswer(method: string, path = "/") {
+  return hold(method, path, "answer");
+}
+
+function hold(method: string, path: string, stage: "request" | "answer") {
   const working = globalThis.fetch;
   let release = () => {};
   let isArmed = true;
@@ -15,8 +23,13 @@ export function holdNext(method: string, path = "/") {
       return working(request);
     }
     isArmed = false;
-    await released;
+    if (stage === "request") {
+      await released;
+    }
     const response = await working(request);
+    if (stage === "answer") {
+      await released;
+    }
     answered();
     return response;
   });
@@ -29,11 +42,18 @@ export function holdNext(method: string, path = "/") {
   };
 }
 
-export function refuseNext(method: string, status: number, code: string) {
+export function refuseNext(
+  method: string,
+  status: number,
+  code: string,
+  path = "/",
+) {
   const working = globalThis.fetch;
   let isArmed = true;
   vi.stubGlobal("fetch", async (request: Request) => {
-    if (!isArmed || request.method !== method) {
+    const isMatch =
+      request.method === method && new URL(request.url).pathname.includes(path);
+    if (!isArmed || !isMatch) {
       return working(request);
     }
     isArmed = false;

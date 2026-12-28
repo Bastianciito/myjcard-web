@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { DECKS_PATH, PRESETS_PATH } from "@/lib/paths";
+import { DECKS_PATH, NOTES_PATH, PRESETS_PATH } from "@/lib/paths";
 import { messages } from "@/messages/es";
 
 const LINKS = [
   { href: DECKS_PATH, label: messages.nav.decks },
+  { href: NOTES_PATH, label: messages.nav.notes },
   { href: PRESETS_PATH, label: messages.nav.presets },
 ];
 

@@ -1,8 +1,10 @@
 import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { PageUser } from "@/app/(app)/page-user";
 import { isPageUser, setPageUser } from "@/lib/api/page-user";
+
+vi.mock("@/lib/navigation", () => ({ replacePage: vi.fn() }));
 
 const session = (id: unknown) => ({ user: { id } });
 
