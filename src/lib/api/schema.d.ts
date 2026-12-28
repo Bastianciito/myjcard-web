@@ -2003,12 +2003,293 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/study/decks/{deck_id}/next": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: {
+          limit?: number;
+        };
+        header?: never;
+        path: {
+          deck_id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["StudyBatch"];
+          };
+        };
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/study/reviews": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ReviewRequest"];
+        };
+      };
+      responses: {
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ReviewResult"];
+          };
+        };
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/study/undo": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: {
+        content: {
+          "application/json": components["schemas"]["UndoRequest"] | null;
+        };
+      };
+      responses: {
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["UndoResult"];
+          };
+        };
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/problem+json": components["schemas"]["Problem"];
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 
 export interface components {
   schemas: {
     Algorithm: "fsrs" | "sm2";
+    AnswerIntervals: {
+      again: number;
+      easy: number;
+      good: number;
+      hard: number;
+    };
     CardDetail: {
+      buried: boolean;
       buried_until: string | null;
       deck_id: string;
       due: string | null;
@@ -2023,6 +2304,10 @@ export interface components {
       suspended: boolean;
       template_id: string;
       version: number;
+    };
+    CardSound: {
+      hint: number | null;
+      media_id: string;
     };
     CardUpdate: {
       buried?: boolean;
@@ -2176,7 +2461,7 @@ export interface components {
       templates?: components["schemas"]["TemplateUpdate"][];
     };
     NoteUpdate: {
-      delete_cards?: boolean;
+      delete_cards?: string[];
       fields?: {
         [key: string]: string;
       };
@@ -2252,7 +2537,61 @@ export interface components {
       title: string;
       type: string;
     };
+    Rating: 1 | 2 | 3 | 4;
+    ReviewRequest: {
+      card_id: string;
+      card_version: number;
+      client_review_id: string;
+      deck_id?: string;
+      duration_ms: number;
+      rating: components["schemas"]["Rating"];
+    };
+    ReviewResult: {
+      buried_card_ids: string[];
+      card: components["schemas"]["ScheduledCard"];
+      client_review_id: string;
+      counts: components["schemas"]["StudyCounts"];
+      leech: boolean;
+    };
+    ScheduledCard: {
+      buried: boolean;
+      card_id: string;
+      deck_id: string;
+      due: string | null;
+      interval_days: number;
+      lapses: number;
+      note_id: string;
+      reps: number;
+      state: "new" | "learning" | "review" | "relearning";
+      suspended: boolean;
+      version: number;
+    };
     Scope: "decks:read" | "decks:write" | "notes:read" | "notes:write" | "study:write" | "media:read" | "media:write";
+    StudyBatch: {
+      cards: components["schemas"]["StudyCard"][];
+      counts: components["schemas"]["StudyCounts"];
+    };
+    StudyCard: {
+      audio_back: components["schemas"]["CardSound"][];
+      audio_front: components["schemas"]["CardSound"][];
+      autoplay_audio: boolean;
+      back: string;
+      buried: boolean;
+      card_id: string;
+      css: string;
+      deck_id: string;
+      due: string | null;
+      front: string;
+      intervals: components["schemas"]["AnswerIntervals"];
+      note_id: string;
+      state: "new" | "learning" | "review" | "relearning";
+      version: number;
+    };
+    StudyCounts: {
+      learning: number;
+      new: number;
+      review: number;
+    };
     TemplateInput: {
       back: string;
       front: string;
@@ -2263,6 +2602,15 @@ export interface components {
       front: string;
       id?: string;
       name: string;
+    };
+    UndoRequest: {
+      deck_id?: string;
+    };
+    UndoResult: {
+      card: components["schemas"]["ScheduledCard"];
+      client_review_id: string;
+      counts: components["schemas"]["StudyCounts"];
+      rating: components["schemas"]["Rating"];
     };
     User: {
       day_start_hour: number;

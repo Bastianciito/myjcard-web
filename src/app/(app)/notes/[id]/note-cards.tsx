@@ -15,7 +15,6 @@ import {
   cardName,
   deckName,
   dueDate,
-  isBuried,
   newest,
   type Card,
 } from "@/lib/notes/cards";
@@ -32,12 +31,10 @@ const { cards: texts } = messages.note;
 function Facts({
   card,
   decks,
-  today,
   timezone,
 }: {
   card: Card;
   decks: Deck[];
-  today: string;
   timezone: string;
 }) {
   const facts: [string, string][] = [
@@ -63,9 +60,7 @@ function Facts({
       {card.suspended && (
         <p className="text-sm font-semibold">{texts.suspended}</p>
       )}
-      {isBuried(card, today) && (
-        <p className="text-sm font-semibold">{texts.buried}</p>
-      )}
+      {card.buried && <p className="text-sm font-semibold">{texts.buried}</p>}
     </>
   );
 }
@@ -156,7 +151,6 @@ export function NoteCards({
   cards,
   onCards,
   decks: listed,
-  today,
   timezone,
 }: {
   noteId: string;
@@ -164,7 +158,6 @@ export function NoteCards({
   cards: Card[];
   onCards: (change: (cards: Card[]) => Card[]) => void;
   decks: Deck[];
-  today: string;
   timezone: string;
 }) {
   const [decks, setDecks] = useState(listed);
@@ -190,7 +183,7 @@ export function NoteCards({
     } else if (failure.status === 412) {
       setMessage({
         cardId: card.id,
-        changes: cardChanges(card, now, decks, today),
+        changes: cardChanges(card, now, decks),
       });
     }
   }
@@ -255,7 +248,7 @@ export function NoteCards({
         {cards.map((card) => {
           const name = cardName(card, noteType);
           const own = message?.cardId === card.id ? message : undefined;
-          const isHidden = isBuried(card, today);
+          const isHidden = card.buried;
           const named = (label: string) => texts.actionOf(label, name);
           const suspending = card.suspended ? texts.unsuspend : texts.suspend;
           const burying = isHidden ? texts.unbury : texts.bury;
@@ -267,12 +260,7 @@ export function NoteCards({
                 className="flex flex-col gap-2 rounded-md border p-3"
               >
                 <h3 className="font-medium break-words">{name}</h3>
-                <Facts
-                  card={card}
-                  decks={decks}
-                  today={today}
-                  timezone={timezone}
-                />
+                <Facts card={card} decks={decks} timezone={timezone} />
                 <div
                   role="status"
                   className="flex flex-col gap-1 text-sm font-medium empty:-mt-2"

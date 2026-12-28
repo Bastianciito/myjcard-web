@@ -190,6 +190,7 @@ describe("WP-111 AC5 an edit that empties cards", () => {
     "wp111_ac6_confirming_emptied_cards_keeps_later_input_in_%s",
     async (label) => {
       await open(2);
+      const secondId = stored(1).cards[1]!.id;
       const answer = holdAnswer("PATCH", "/notes/");
       type("Texto", "{{c1::uno}} y dos");
       save();
@@ -201,7 +202,7 @@ describe("WP-111 AC5 an edit that empties cards", () => {
       await shows(messages.note.saved);
       expect(api.changes()[1]?.body).toEqual({
         fields: { Texto: "{{c1::uno}} y dos" },
-        delete_cards: true,
+        delete_cards: [secondId],
       });
       expect(box(label).value).toBe("extra");
       expect(router.refresh).not.toHaveBeenCalled();
@@ -217,6 +218,31 @@ describe("WP-111 AC5 an edit that empties cards", () => {
       );
     },
   );
+
+  it("wp114_each_422_replaces_the_confirmed_ids_and_keeps_later_edits", async () => {
+    await emptySecondCard();
+    const oldId = stored(1).cards[1]!.id;
+    Object.assign(stored(1).cards[1]!, { id: uuid(555), ord: 3 });
+    const answer = holdAnswer("PATCH", "/notes/");
+    confirm(messages.note.emptiedConfirm);
+    await waitFor(() => expect(api.changes()).toHaveLength(2));
+    type("Extra", "later");
+    await answer.release();
+    await screen.findByRole("dialog");
+    expect(inDialog().getByText(/Hueco 3/)).toBeDefined();
+    expect(inDialog().queryByText(/Hueco 2/)).toBeNull();
+    expect(stored(1).cards).toHaveLength(2);
+    confirm(messages.note.emptiedConfirm);
+    await shows(messages.note.saved);
+    const fields = { Texto: "{{c1::uno}} y dos" };
+    expect(api.changes().map(({ body }) => body)).toEqual([
+      { fields },
+      { fields, delete_cards: [oldId] },
+      { fields, delete_cards: [uuid(555)] },
+    ]);
+    expect(box("Extra").value).toBe("later");
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
 
   it("wp111_ac5_names_the_cards_and_says_their_history_is_lost", async () => {
     await emptySecondCard();
@@ -259,12 +285,16 @@ describe("WP-111 AC5 an edit that empties cards", () => {
 
   it("wp111_ac5_delete_cards_is_sent_only_after_confirming", async () => {
     await emptySecondCard();
+    const secondId = stored(1).cards[1]!.id;
     confirm(messages.note.emptiedConfirm);
     await shows(messages.note.saved);
     await closed();
     expect(api.changes()[1]).toMatchObject({
       ifMatch: '"1"',
-      body: { fields: { Texto: "{{c1::uno}} y dos" }, delete_cards: true },
+      body: {
+        fields: { Texto: "{{c1::uno}} y dos" },
+        delete_cards: [secondId],
+      },
     });
     expect(screen.queryByRole("group", { name: "Hueco 2" })).toBeNull();
   });

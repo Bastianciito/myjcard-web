@@ -66,14 +66,10 @@ export async function currentUser(): Promise<{
   return { id: data.user.id, username: data.user.username };
 }
 
-export async function studyClock(): Promise<{
-  timezone: string;
-  dayStartHour: number;
-}> {
+export async function userTimezone(): Promise<string> {
   const { data, response } = await apiClient().GET("/api/v1/auth/me");
   if (data === undefined) {
     throw new Error(`the session could not be read: ${response.status}`);
   }
-  const { timezone, day_start_hour } = data.user;
-  return { timezone, dayStartHour: day_start_hour };
+  return data.user.timezone;
 }

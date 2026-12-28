@@ -1,5 +1,4 @@
 import {
-  act,
   fireEvent,
   render,
   screen,
@@ -101,6 +100,23 @@ describe("WP-111 AC4 the cards of a note", () => {
     },
   );
 
+  it.each([true, false])(
+    "wp114_buried_%s_controls_badge_and_action",
+    async (buried) => {
+      await open((ready) =>
+        Object.assign(ready.notes[0]!.cards[0]!, {
+          buried,
+          buried_until: buried ? null : "2999-01-01",
+        }),
+      );
+      expect(row().textContent?.includes(texts.buried)).toBe(buried);
+      press(buried ? texts.unbury : texts.bury);
+      await waitFor(() =>
+        expect(api.changes()[0]?.body).toEqual({ buried: !buried }),
+      );
+    },
+  );
+
   it("wp111_ac4_a_burial_of_a_past_day_is_over", async () => {
     await open((ready) => {
       ready.notes[0]!.cards[0]!.buried_until = "2020-01-01";
@@ -167,41 +183,48 @@ describe("WP-111 AC4 the cards of a note", () => {
   });
 });
 
-describe("WP-111 AC4 the study day on the screen", () => {
-  const at = (instant: string) => {
-    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-    vi.setSystemTime(new Date(instant));
-  };
-  const buriedForToday = (ready: FakeState) => {
-    ready.notes[0]!.cards[0]!.buried_until = "2026-12-27";
-  };
-
+describe("WP-114 the API decides when burial ends", () => {
   it.each([
-    ["at 02:00 of the user", "2026-12-27T05:00:00Z", true],
-    ["at 04:00 of the user", "2026-12-27T07:00:00Z", false],
-  ])("wp111_ac4_a_burial_lasts_until_the_day_starts %s", async (_, now, is) => {
-    at(now);
-    await open(buriedForToday);
-    expect(row().textContent?.includes(texts.buried)).toBe(is);
+    ["before the clocks go forward", "2026-09-06T03:59:00Z"],
+    ["at 03:59 once they have", "2026-09-06T06:59:00Z"],
+    ["at 04:00 once they have", "2026-09-06T07:00:00Z"],
+    ["at 03:59 once they go back", "2026-04-05T07:59:00Z"],
+    ["at 04:00 once they go back", "2026-04-05T08:00:00Z"],
+    ["on the first of a month", "2026-01-01T06:59:00Z"],
+    ["at 02:00 of the user", "2026-12-27T05:00:00Z"],
+    ["at 04:00 of the user", "2026-12-27T07:00:00Z"],
+  ])("wp114_read_both_flags_%s", async (_, instant) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(instant));
+    await open((ready) => {
+      for (const [index, card] of ready.notes[0]!.cards.entries()) {
+        card.buried = index === 0;
+        card.buried_until = instant.slice(0, 10);
+      }
+    });
+    expect(row().textContent).toContain(texts.buried);
+    expect(row("Inversa").textContent).not.toContain(texts.buried);
   });
-
   it.each([
     ["as time passes", () => vi.advanceTimersByTime(60_000)],
     [
       "when the tab is looked at again",
       () => document.dispatchEvent(new Event("visibilitychange")),
     ],
-  ])(
-    "wp111_ac4_a_page_left_open_follows_the_study_day %s",
-    async (_, happens) => {
-      at("2026-12-27T06:59:30Z");
-      await open(buriedForToday);
-      expect(row().textContent).toContain(texts.buried);
-      vi.setSystemTime(new Date("2026-12-27T07:00:00Z"));
-      act(() => void happens());
-      expect(row().textContent).not.toContain(texts.buried);
-    },
-  );
+  ])("wp114_keep_the_last_api_flag_%s", async (_, happens) => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-12-27T06:59:30Z"));
+    await open((ready) =>
+      Object.assign(ready.notes[0]!.cards[0]!, {
+        buried: true,
+        buried_until: "2026-12-27",
+      }),
+    );
+    expect(row().textContent).toContain(texts.buried);
+    vi.setSystemTime(new Date("2026-12-27T07:00:00Z"));
+    happens();
+    expect(row().textContent).toContain(texts.buried);
+  });
 });
 
 describe("WP-111 AC4 changes that cross each other", () => {

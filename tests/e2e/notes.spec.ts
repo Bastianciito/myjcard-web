@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
 
+import type { components } from "../../src/lib/api/schema";
+import { WEB_ORIGIN } from "./ports";
 import { messages } from "../../src/messages/es";
 import { sampleState, uuid, type FakeState } from "../support/fake-api";
 import { note, noteId, noteTypes } from "../support/fake-notes";
@@ -33,6 +35,30 @@ const act = (page: Page, label: string, name: string) =>
   card(page, name)
     .getByRole("button", { name: cards.actionOf(label, name) })
     .click();
+
+test("wp114_external_search_needs_explicit_submission", async ({
+  page,
+  api,
+}) => {
+  await api.seed(notesState());
+  const source = "https://external.invalid/";
+  await page.route(source, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<a href="${WEB_ORIGIN}/notes?q=perro">Notas</a>`,
+    }),
+  );
+  await page.goto(source);
+  await page.getByRole("link", { name: "Notas" }).click();
+  await expect(page.getByLabel(messages.notes.searchLabel)).toHaveValue(
+    "perro",
+  );
+  await expect(page.getByText(messages.notes.pendingSearch)).toBeVisible();
+  await expect(page.getByRole("link", { name: "perro" })).toHaveCount(0);
+  await expectNoSeriousViolations(page);
+  await press(page, messages.notes.search);
+  await expect(page.getByRole("link", { name: "perro" })).toBeVisible();
+});
 
 test("wp111_ac2_search_pages_and_their_texts", async ({ page, api }) => {
   await api.seed(notesState({ pageSize: 1 }));
@@ -161,7 +187,9 @@ test("wp111_ac5_cards_are_deleted_only_after_confirming", async ({
   page,
   api,
 }) => {
-  await api.seed(notesState());
+  const seed = notesState();
+  const secondId = seed.notes[1]!.cards[1]!.id;
+  await api.seed(seed);
   await page.goto(`/notes/${noteId(2)}`);
   await field(page, "Texto").fill("{{c1::uno}} y dos");
   await press(page, messages.common.save);
@@ -179,9 +207,38 @@ test("wp111_ac5_cards_are_deleted_only_after_confirming", async ({
   const { changes } = await api.read();
   expect(
     changes.map(
-      ({ body }) => (body as { delete_cards?: boolean }).delete_cards,
+      ({ body }) => (body as components["schemas"]["NoteUpdate"]).delete_cards,
     ),
-  ).toEqual([undefined, undefined, true]);
+  ).toEqual([undefined, undefined, [secondId]]);
+});
+
+test("wp114_a_new_empty_card_requires_another_confirmation", async ({
+  page,
+  api,
+}) => {
+  const state = notesState();
+  const cards = state.notes[1]!.cards;
+  await api.seed(state);
+  await page.goto(`/notes/${noteId(2)}`);
+  await field(page, "Texto").fill("{{c1::uno}} y dos");
+  await press(page, messages.common.save);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Hueco 2");
+  await api.update((next) => {
+    next.notes[1]!.cards.push({ ...cards[1]!, ord: 3, id: uuid(555) });
+  });
+  await press(page, messages.note.emptiedConfirm);
+  await expect(dialog).toContainText("Hueco 3");
+  await expect(dialog).toContainText("Hueco 2");
+  await expectNoSeriousViolations(page);
+  await press(page, messages.common.cancel);
+  await expect(dialog).toBeHidden();
+  const result = await api.read();
+  expect(result.state.notes[1]!.cards).toHaveLength(3);
+  expect(result.changes.map((change) => change.body)).toEqual([
+    { fields: { Texto: "{{c1::uno}} y dos" }, delete_cards: [cards[1]!.id] },
+  ]);
+  await expect(field(page, "Texto")).toHaveValue("{{c1::uno}} y dos");
 });
 
 test("wp111_ac6_a_412_keeps_my_text_and_the_next_save_wins", async ({

@@ -9,7 +9,6 @@ import { NoteFields } from "@/components/note-fields";
 import { Button } from "@/components/ui/button";
 import { UntilStarted } from "@/components/until-started";
 import { useErrorFocus } from "@/components/use-error-focus";
-import { useStudyDay } from "@/components/use-study-day";
 import { useUnsavedGuard } from "@/components/use-unsaved-guard";
 import { apiClient } from "@/lib/api/client";
 import type { Deck } from "@/lib/api/lists";
@@ -69,16 +68,12 @@ export function NoteScreen({
   note,
   noteType,
   decks,
-  today,
   timezone,
-  dayStartHour,
 }: {
   note: Note;
   noteType: NoteType;
   decks: Deck[];
-  today: string;
   timezone: string;
-  dayStartHour: number;
 }) {
   const router = useRouter();
   const [type, setType] = useState(noteType);
@@ -95,7 +90,6 @@ export function NoteScreen({
   const [isSending, setIsSending] = useState(false);
   const path = { note_id: note.id };
   const names = type.fields.map(({ name }) => name);
-  const day = useStudyDay(today, timezone, dayStartHour);
 
   useUnsavedGuard(isEdited(names, base, draft) || removed.length > 0);
   useErrorFocus(errors);
@@ -203,10 +197,7 @@ export function NoteScreen({
       if (read) {
         setConflict({ changes: read.changes });
       }
-    } else if (
-      outcome.failure.code === "edit_empties_card" &&
-      !update.delete_cards
-    ) {
+    } else if (outcome.failure.code === "edit_empties_card") {
       await askToDelete(update, sent, outcome.failure);
     } else {
       if (outcome.failure.code === "note_fields_mismatch") {
@@ -315,7 +306,6 @@ export function NoteScreen({
         cards={cards}
         onCards={setCards}
         decks={decks}
-        today={day}
         timezone={timezone}
       />
       <Button variant="outline" onClick={() => setIsDeleting(true)}>
@@ -329,7 +319,10 @@ export function NoteScreen({
           onClose={() => setEmptied(undefined)}
           onConfirm={() => {
             setEmptied(undefined);
-            void send({ ...emptied.update, delete_cards: true }, emptied.sent);
+            void send(
+              { ...emptied.update, delete_cards: emptied.ids },
+              emptied.sent,
+            );
           }}
         />
       )}
